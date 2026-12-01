@@ -19,6 +19,7 @@ import com.minetenant.minetenantclient.debug.ProductDetailDebugCommand;
 import com.minetenant.minetenantclient.gui.GuiConfigs;
 import com.minetenant.minetenantclient.link.TickScheduler;
 import com.minetenant.minetenantclient.network.LinkPackets;
+import com.minetenant.minetenantclient.network.PurchasePackets;
 import com.minetenant.minetenantclient.network.ServerPingClient;
 import com.minetenant.minetenantclient.network.PongPayload;
 
@@ -41,11 +42,15 @@ public class MinetenantclientClient implements ClientModInitializer {
         LinkPackets.register();
         ClientTickEvents.END_CLIENT_TICK.register(client -> TickScheduler.INSTANCE.onTick());
 
+        // 購入: 結果の受信(切断時の破棄は下でまとめて行う)
+        PurchasePackets.register();
+
         // 商品詳細の実機確認用コマンド(GUIができたら削除する)
         ProductDetailDebugCommand.register();
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             ServerPingClient.reset();
             LinkPackets.CLIENT.reset();
+            PurchasePackets.CLIENT.reset();
         });
 
         // 初回表示からMOD切り替えプルダウンを出すため、設定画面を先に登録しておく

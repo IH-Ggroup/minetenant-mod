@@ -16,10 +16,11 @@ import com.minetenant.minetenantclient.catalog.ProductListUiState;
 import com.minetenant.minetenantclient.catalog.ProductDetailViewModel;
 import com.minetenant.minetenantclient.catalog.PurchaseConfirmState;
 import com.minetenant.minetenantclient.debug.DebugLog;
+import com.minetenant.minetenantclient.network.PurchasePackets;
 
 /**
  * 実APIがつながる前に、商品の画面状態をfixtureで確認するための入り口。
- * 一覧と詳細の往復はここで繋ぎ、購入確認へ進む操作はデバッグログへ記録する。
+ * 一覧と詳細の往復はここで繋ぎ、購入の確定はServerへ送り、結果をデバッグログへ記録する。
  */
 public final class ProductListFixtureLauncher {
 
@@ -127,13 +128,15 @@ public final class ProductListFixtureLauncher {
         BaseScreen.openScreen(new ProductDetailGui(list, state));
     }
 
-    /** 購入確認を開く。購入できない商品(sold)のときは開かない。確定はログに記録するだけで、送信はしない。 */
+    /** 購入確認を開く。購入できない商品(sold)のときは開かない。確定はServerへ送り、結果はログに記録するだけ。 */
     public static void openPurchaseConfirm(Screen parent, ProductDetailViewModel product) {
         PurchaseConfirmState.open(product, new PurchaseConfirmState.Listener() {
             @Override
             public void onConfirm(String productId) {
                 DebugLog.add(DebugLog.Level.INFO,
                         String.format(StringUtils.translate("minetenantclient.debug.log.purchase_confirmed"), productId));
+                PurchasePackets.CLIENT.confirm(productId, code -> DebugLog.add(DebugLog.Level.INFO,
+                        String.format(StringUtils.translate("minetenantclient.debug.log.purchase_result"), code)));
             }
 
             @Override

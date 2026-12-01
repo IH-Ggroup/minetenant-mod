@@ -11,6 +11,8 @@ import com.minetenant.minetenantclient.network.PingPayload;
 import com.minetenant.minetenantclient.network.ProductDetailRequest;
 import com.minetenant.minetenantclient.network.ProductDetailResponse;
 import com.minetenant.minetenantclient.network.PongPayload;
+import com.minetenant.minetenantclient.network.PurchaseAccepted;
+import com.minetenant.minetenantclient.network.PurchaseRequest;
 
 public class Minetenantclient implements ModInitializer {
 
@@ -30,5 +32,9 @@ public class Minetenantclient implements ModInitializer {
         // 商品詳細の要求と結果の受信
         PayloadTypeRegistry.playC2S().register(ProductDetailRequest.ID, ProductDetailRequest.CODEC);
         PayloadTypeRegistry.playS2C().register(ProductDetailResponse.ID, ProductDetailResponse.CODEC);
+
+        // 購入要求の送信と結果の受信
+        PayloadTypeRegistry.playC2S().register(PurchaseRequest.ID, PurchaseRequest.CODEC);
+        PayloadTypeRegistry.playS2C().register(PurchaseAccepted.ID, PurchaseAccepted.CODEC);
     }
 }

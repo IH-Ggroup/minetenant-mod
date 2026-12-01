@@ -70,6 +70,7 @@
     "minetenantclient.gui.purchase_confirm.loading": "処理中...",
     "minetenantclient.gui.button.fixture_purchase_confirm": "購入確認",
     "minetenantclient.debug.log.purchase_confirmed": "購入を確定: %s",
+    "minetenantclient.debug.log.purchase_result": "購入の結果: %s",
 
     "config.comment.enablefeature": "機能の有効化",
     "config.comment.speed": "速度設定",

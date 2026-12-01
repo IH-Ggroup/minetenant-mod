@@ -70,6 +70,7 @@
     "minetenantclient.gui.purchase_confirm.loading": "Processing...",
     "minetenantclient.gui.button.fixture_purchase_confirm": "Confirm",
     "minetenantclient.debug.log.purchase_confirmed": "Purchase confirmed: %s",
+    "minetenantclient.debug.log.purchase_result": "Purchase result: %s",
 
     "config.comment.enablefeature": "Enable the feature",
     "config.comment.speed": "Speed setting",
