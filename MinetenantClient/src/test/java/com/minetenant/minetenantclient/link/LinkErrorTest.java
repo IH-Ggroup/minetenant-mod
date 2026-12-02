@@ -36,6 +36,11 @@ class LinkErrorTest {
         assertEquals("LINK-001", LinkError.EMPTY.code());
         assertEquals("LINK-002", LinkError.INVALID_FORMAT.code());
         assertEquals("LINK-003", LinkError.CODE_REJECTED.code());
+        assertEquals("LINK-004", LinkError.CODE_EXPIRED.code());
+        assertEquals("LINK-005", LinkError.CODE_USED.code());
+        assertEquals("LINK-006", LinkError.ACCOUNT_ALREADY_LINKED.code());
+        assertEquals("LINK-007", LinkError.UUID_ALREADY_LINKED.code());
+        assertEquals("LINK-008", LinkError.AUTH_FAILED.code());
         assertEquals("LINK-999", LinkError.UNKNOWN.code());
     }
 }

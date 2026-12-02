@@ -15,7 +15,12 @@
     "minetenantclient.gui.link.status.success": "連携コードを受け付けました",
     "minetenantclient.link.error.empty": "連携コードを入力してください",
     "minetenantclient.link.error.invalid_format": "連携コードの形式が正しくありません",
-    "minetenantclient.link.error.code_rejected": "連携コードが無効か、期限切れです",
+    "minetenantclient.link.error.code_rejected": "連携コードが正しくありません",
+    "minetenantclient.link.error.code_expired": "連携コードの有効期限が切れています。Webで再発行してください",
+    "minetenantclient.link.error.code_used": "この連携コードはすでに使用されています",
+    "minetenantclient.link.error.account_already_linked": "このアカウントはすでにMinecraftと連携済みです",
+    "minetenantclient.link.error.uuid_already_linked": "このMinecraftアカウントはすでに別のアカウントと連携済みです",
+    "minetenantclient.link.error.auth_failed": "Serverの認証に失敗しました。管理者に連絡してください",
     "minetenantclient.link.error.unknown": "連携に失敗しました。もう一度お試しください",
 
     "minetenantclient.gui.button.debug": "デバッグ",

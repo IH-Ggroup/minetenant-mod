@@ -25,10 +25,15 @@ public final class LinkPacketHandler {
 
         ServerPlayNetworking.registerGlobalReceiver(LinkAccountRequest.ID, (payload, context) -> {
             ServerPlayerEntity player = context.player();
-            LinkResultCode result = processor.process(player.getUuid(), payload.code());
-            // コードはログに残さない
-            LOGGER.info("Link request handled: player={}, result={}", player.getName().getString(), result);
-            ServerPlayNetworking.send(player, new LinkAccountResponse(payload.requestId(), result));
+            // 完了後の送信はserver threadで行い、その間に切断したplayerには送らない
+            processor.process(player.getUuid(), payload.code()).thenAccept(result ->
+                    context.server().execute(() -> {
+                        // コードはログに残さない
+                        LOGGER.info("Link request handled: player={}, result={}", player.getName().getString(), result);
+                        if (player.networkHandler != null && player.networkHandler.isConnectionOpen()) {
+                            ServerPlayNetworking.send(player, new LinkAccountResponse(payload.requestId(), result));
+                        }
+                    }));
         });
     }
 }

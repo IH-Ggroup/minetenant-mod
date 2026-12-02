@@ -24,5 +24,10 @@ class LinkResultCodeTest {
         assertEquals(0, LinkResultCode.SUCCESS.id());
         assertEquals(1, LinkResultCode.CODE_REJECTED.id());
         assertEquals(2, LinkResultCode.UNKNOWN.id());
+        assertEquals(3, LinkResultCode.CODE_EXPIRED.id());
+        assertEquals(4, LinkResultCode.CODE_USED.id());
+        assertEquals(5, LinkResultCode.ACCOUNT_ALREADY_LINKED.id());
+        assertEquals(6, LinkResultCode.UUID_ALREADY_LINKED.id());
+        assertEquals(7, LinkResultCode.AUTH_FAILED.id());
     }
 }
