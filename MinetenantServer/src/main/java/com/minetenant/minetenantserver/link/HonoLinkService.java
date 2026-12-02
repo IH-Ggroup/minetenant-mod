@@ -10,6 +10,7 @@ import com.minetenant.minetenantserver.network.LinkResultCode;
  * Honoの `POST /api/v1/minecraft/links/consume` で連携コードを消費する。
  * UUIDはServerが接続中playerから取得した値を使う。Server tokenはHonoApiClientが付け、ここでは扱わない。
  * 連携コードは一度しか使えないため、結果不明でも自動再送しない。
+ * 契約: minetenant-backend の docs/api.md「WebアカウントとMinecraft UUIDの連携」(develop f2402cf で確認)。
  */
 public class HonoLinkService implements LinkService {
 
