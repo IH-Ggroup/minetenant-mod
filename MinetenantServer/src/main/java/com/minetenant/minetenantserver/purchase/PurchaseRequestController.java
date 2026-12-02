@@ -25,7 +25,10 @@ public class PurchaseRequestController {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("minetenantserver");
 
-    public static final Duration TIMEOUT = Duration.ofSeconds(10);
+    /** 既定のtimeout。実運用ではHTTPのread-timeoutから {@link #timeoutFor} で決める。 */
+    public static final Duration TIMEOUT = Duration.ofSeconds(15);
+    /** HTTPのtimeoutより長く待つ余裕。 */
+    private static final Duration HTTP_MARGIN = Duration.ofSeconds(5);
     public static final int MAX_COMPLETED_PER_PLAYER = 20;
     public static final int MAX_COMPLETED_TOTAL = 1000;
 
@@ -53,7 +56,16 @@ public class PurchaseRequestController {
         this(service, TIMEOUT);
     }
 
-    PurchaseRequestController(PurchaseService service, Duration timeout) {
+    /**
+     * HTTPのread-timeoutより長いtimeoutを返す。先にcontrollerが完了すると、通信が生きたまま
+     * 「処理中」の記録が消え、同じplayerが別の購入を始められてしまうため。
+     */
+    public static Duration timeoutFor(Duration httpReadTimeout) {
+        Duration derived = httpReadTimeout.plus(HTTP_MARGIN);
+        return derived.compareTo(TIMEOUT) > 0 ? derived : TIMEOUT;
+    }
+
+    public PurchaseRequestController(PurchaseService service, Duration timeout) {
         this.service = service;
         this.timeout = timeout;
     }
