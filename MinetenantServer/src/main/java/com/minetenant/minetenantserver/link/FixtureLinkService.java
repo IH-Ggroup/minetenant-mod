@@ -2,6 +2,7 @@ package com.minetenant.minetenantserver.link;
 
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 import com.minetenant.minetenantserver.network.LinkResultCode;
 
@@ -17,7 +18,11 @@ import com.minetenant.minetenantserver.network.LinkResultCode;
 public class FixtureLinkService implements LinkService {
 
     @Override
-    public LinkResultCode link(UUID playerUuid, String code) {
+    public CompletableFuture<LinkResultCode> link(UUID playerUuid, String code) {
+        return CompletableFuture.completedFuture(resolve(code));
+    }
+
+    private static LinkResultCode resolve(String code) {
         String upper = code.toUpperCase(Locale.ROOT);
 
         if (upper.startsWith("FAIL")) {
