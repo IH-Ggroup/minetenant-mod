@@ -173,6 +173,13 @@ class PurchaseRequestControllerTest {
     }
 
     @Test
+    void timeoutIsAlwaysLongerThanHttpReadTimeout() {
+        assertEquals(PurchaseRequestController.TIMEOUT,
+                PurchaseRequestController.timeoutFor(Duration.ofSeconds(1)));
+        assertEquals(Duration.ofSeconds(35), PurchaseRequestController.timeoutFor(Duration.ofSeconds(30)));
+    }
+
+    @Test
     void timeoutStaysUnknownEvenIfServiceSucceedsLater() {
         PurchaseRequestController quick = new PurchaseRequestController(service, Duration.ofMillis(50));
         String id = newId();
