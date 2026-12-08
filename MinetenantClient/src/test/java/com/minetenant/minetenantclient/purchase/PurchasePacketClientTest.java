@@ -84,13 +84,13 @@ class PurchasePacketClientTest {
     }
 
     @Test
-    void cannotSendReportsUnknown() {
+    void cannotSendReportsServiceError() {
         transport.sendable = false;
 
         assertTrue(client.confirm("p1", results::add));
 
         assertTrue(transport.sent.isEmpty());
-        assertEquals(List.of(PurchaseResultCode.UNKNOWN), results);
+        assertEquals(List.of(PurchaseResultCode.SERVICE_ERROR), results);
         transport.sendable = true;
         assertTrue(client.confirm("p1", results::add));
         assertEquals(1, transport.sent.size());

@@ -13,6 +13,10 @@ class PurchaseResultCodeTest {
         assertEquals(2, PurchaseResultCode.REQUEST_ID_CONFLICT.id());
         assertEquals(3, PurchaseResultCode.BUSY.id());
         assertEquals(4, PurchaseResultCode.UNKNOWN.id());
+        assertEquals(5, PurchaseResultCode.SOLD.id());
+        assertEquals(6, PurchaseResultCode.NOT_LINKED.id());
+        assertEquals(7, PurchaseResultCode.SELF_PURCHASE.id());
+        assertEquals(8, PurchaseResultCode.SERVICE_ERROR.id());
         for (PurchaseResultCode code : PurchaseResultCode.values()) {
             assertEquals(code, PurchaseResultCode.fromId(code.id()));
         }

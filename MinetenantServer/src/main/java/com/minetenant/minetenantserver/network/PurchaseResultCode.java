@@ -14,7 +14,15 @@ public enum PurchaseResultCode {
     /** そのplayerの別の購入が処理中 */
     BUSY(3),
     /** 結果が分からない(例外、timeoutなど) */
-    UNKNOWN(4);
+    UNKNOWN(4),
+    /** 商品がすでに売却済み */
+    SOLD(5),
+    /** アカウントが未連携 */
+    NOT_LINKED(6),
+    /** 自分の出品物を購入しようとした */
+    SELF_PURCHASE(7),
+    /** 購入serviceとの通信に失敗した */
+    SERVICE_ERROR(8);
 
     private final int id;
 

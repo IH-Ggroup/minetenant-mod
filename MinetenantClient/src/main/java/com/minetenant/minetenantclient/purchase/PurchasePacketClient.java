@@ -41,8 +41,9 @@ public class PurchasePacketClient {
             return false;
         }
 
+        // 何も送っていないので、結果不明ではなく通信失敗にする
         if (!this.transport.canSend()) {
-            onResult.accept(PurchaseResultCode.UNKNOWN);
+            onResult.accept(PurchaseResultCode.SERVICE_ERROR);
             return true;
         }
 
