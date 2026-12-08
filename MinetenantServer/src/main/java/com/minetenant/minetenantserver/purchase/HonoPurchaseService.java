@@ -6,6 +6,7 @@ import java.util.concurrent.CompletableFuture;
 
 import com.minetenant.minetenantserver.catalog.ProductDetailRequestProcessor;
 import com.minetenant.minetenantserver.http.HonoApiClient;
+import com.minetenant.minetenantserver.network.PurchaseResult;
 import com.minetenant.minetenantserver.network.PurchaseResultCode;
 
 /**
@@ -25,10 +26,10 @@ public class HonoPurchaseService implements PurchaseService {
     }
 
     @Override
-    public CompletableFuture<PurchaseResultCode> purchase(UUID buyer, String requestId, String productId) {
+    public CompletableFuture<PurchaseResult> purchase(UUID buyer, String requestId, String productId) {
         // bodyに入る値なので、呼び出し元が検証済みでもここで再確認する
         if (buyer == null || requestId == null || !ProductDetailRequestProcessor.isValidProductId(productId)) {
-            return CompletableFuture.completedFuture(PurchaseResultCode.INVALID_REQUEST);
+            return CompletableFuture.completedFuture(PurchaseResult.of(PurchaseResultCode.INVALID_REQUEST));
         }
 
         return this.client.post(PURCHASES_PATH, requestId, new PurchaseApiRequest(productId, requestId),

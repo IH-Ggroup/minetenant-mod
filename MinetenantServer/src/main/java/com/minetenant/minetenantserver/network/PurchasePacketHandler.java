@@ -31,12 +31,13 @@ public final class PurchasePacketHandler {
             String requestId = payload.requestId();
 
             // 完了後の送信はserver threadで行い、その間に切断したplayerには送らない
-            controller.process(player.getUuid(), requestId, payload.productId()).thenAccept(code ->
+            controller.process(player.getUuid(), requestId, payload.productId()).thenAccept(result ->
                     context.server().execute(() -> {
                         LOGGER.info("Purchase request handled: player={}, result={}",
-                                player.getName().getString(), code);
+                                player.getName().getString(), result.code());
                         if (player.networkHandler != null && player.networkHandler.isConnectionOpen()) {
-                            ServerPlayNetworking.send(player, new PurchaseAccepted(requestId, code));
+                            ServerPlayNetworking.send(player, new PurchaseAccepted(requestId, result.code(),
+                                    result.transactionId()));
                         }
                     }));
         });

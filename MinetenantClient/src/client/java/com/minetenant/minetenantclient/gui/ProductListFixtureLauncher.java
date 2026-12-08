@@ -1,6 +1,7 @@
 package com.minetenant.minetenantclient.gui;
 
 import java.util.List;
+import java.util.Optional;
 
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
@@ -17,6 +18,9 @@ import com.minetenant.minetenantclient.catalog.ProductDetailViewModel;
 import com.minetenant.minetenantclient.catalog.PurchaseConfirmState;
 import com.minetenant.minetenantclient.debug.DebugLog;
 import com.minetenant.minetenantclient.network.PurchasePackets;
+import com.minetenant.minetenantclient.network.PurchaseResult;
+import com.minetenant.minetenantclient.purchase.PurchaseErrorMapper;
+import com.minetenant.minetenantclient.purchase.PurchaseResultState;
 
 /**
  * 実APIがつながる前に、商品の画面状態をfixtureで確認するための入り口。
@@ -120,7 +124,7 @@ public final class ProductListFixtureLauncher {
     }
 
     /** 一覧で選んだ商品の詳細を開く。戻ると一覧(同じ画面)へ戻る。 */
-    private static void openDetailFor(ProductListGui list, String productId) {
+    private static void openDetailFor(Screen list, String productId) {
         ProductDetailUiState state = newDetailState(list);
 
         ProductDetailFixtures.forId(productId).ifPresentOrElse(state::showDetail, state::showNotFound);
@@ -128,15 +132,25 @@ public final class ProductListFixtureLauncher {
         BaseScreen.openScreen(new ProductDetailGui(list, state));
     }
 
-    /** 購入確認を開く。購入できない商品(sold)のときは開かない。確定はServerへ送り、結果はログに記録するだけ。 */
-    public static void openPurchaseConfirm(Screen parent, ProductDetailViewModel product) {
+    /**
+     * 購入確認を開く。購入できない商品(sold)のときは開かない。確定はServerへ送り、結果は結果画面に表示する。
+     * parent は戻り先の詳細画面、list はその一覧画面(結果画面から戻る先)。
+     */
+    public static void openPurchaseConfirm(Screen parent, Screen list, ProductDetailViewModel product) {
         PurchaseConfirmState.open(product, new PurchaseConfirmState.Listener() {
             @Override
             public void onConfirm(String productId) {
                 DebugLog.add(DebugLog.Level.INFO,
                         String.format(StringUtils.translate("minetenantclient.debug.log.purchase_confirmed"), productId));
-                PurchasePackets.CLIENT.confirm(productId, code -> DebugLog.add(DebugLog.Level.INFO,
-                        String.format(StringUtils.translate("minetenantclient.debug.log.purchase_result"), code)));
+                PurchasePackets.CLIENT.confirm(productId, result -> {
+                    DebugLog.add(DebugLog.Level.INFO,
+                            String.format(StringUtils.translate("minetenantclient.debug.log.purchase_result"),
+                                    result.code()));
+                    // 結果が遅れて届いたとき、別の画面やゲーム画面の上に出さない
+                    if (MinecraftClient.getInstance().currentScreen instanceof PurchaseConfirmGui) {
+                        openPurchaseResult(list, productId, result);
+                    }
+                });
             }
 
             @Override
@@ -144,6 +158,31 @@ public final class ProductListFixtureLauncher {
                 MinecraftClient.getInstance().setScreen(parent);
             }
         }).ifPresent(state -> BaseScreen.openScreen(new PurchaseConfirmGui(parent, state)));
+    }
+
+    /** 購入結果を表示する。 */
+    public static void openPurchaseResult(Screen list, String productId, PurchaseResult result) {
+        PurchaseResultState state = PurchaseResultState.open(PurchaseErrorMapper.map(result.code()),
+                Optional.of(result.transactionId()).filter(id -> !id.isEmpty()),
+                new PurchaseResultState.Listener() {
+                    @Override
+                    public void onBackToList() {
+                        MinecraftClient.getInstance().setScreen(list);
+                    }
+
+                    @Override
+                    public void onLinkAccount() {
+                        BaseScreen.openScreen(new LinkAccountGui(list));
+                    }
+
+                    @Override
+                    public void onRecheck() {
+                        // 購入は再送せず、商品の詳細を開き直して状態を確認する
+                        openDetailFor(list, productId);
+                    }
+                });
+
+        BaseScreen.openScreen(new PurchaseResultGui(list, state));
     }
 
     private static ProductDetailUiState newDetailState(Screen parent) {
@@ -164,7 +203,7 @@ public final class ProductListFixtureLauncher {
 
             @Override
             public void onPurchase(String id) {
-                openPurchaseConfirm(MinecraftClient.getInstance().currentScreen, holder[0].detail());
+                openPurchaseConfirm(MinecraftClient.getInstance().currentScreen, parent, holder[0].detail());
             }
         });
 
