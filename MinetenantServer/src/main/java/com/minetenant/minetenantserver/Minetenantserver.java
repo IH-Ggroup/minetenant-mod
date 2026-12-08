@@ -19,7 +19,7 @@ import com.minetenant.minetenantserver.catalog.ProductSummary;
 import com.minetenant.minetenantserver.config.HonoConfig;
 import com.minetenant.minetenantserver.config.HonoConfigLoader;
 import com.minetenant.minetenantserver.http.HonoApiClient;
-import com.minetenant.minetenantserver.link.FixtureLinkService;
+import com.minetenant.minetenantserver.link.HonoLinkService;
 import com.minetenant.minetenantserver.network.CatalogPacketHandler;
 import com.minetenant.minetenantserver.network.CatalogRequest;
 import com.minetenant.minetenantserver.network.CatalogResponse;
@@ -73,8 +73,8 @@ public class Minetenantserver implements ModInitializer {
         PayloadTypeRegistry.playC2S().register(LinkAccountRequest.ID, LinkAccountRequest.CODEC);
         PayloadTypeRegistry.playS2C().register(LinkAccountResponse.ID, LinkAccountResponse.CODEC);
 
-        // 連携コード: 今はfixtureで判定する(Hono接続は別Issue)
-        LinkPacketHandler.register(new FixtureLinkService());
+        // 連携コード: Honoの連携APIで消費する。UUIDはServerが接続中playerから取る
+        LinkPacketHandler.register(new HonoLinkService(apiClient));
 
         // 商品一覧の受信と結果の返信
         PayloadTypeRegistry.playC2S().register(CatalogRequest.ID, CatalogRequest.CODEC);
