@@ -35,6 +35,12 @@ import com.minetenant.minetenantserver.network.PurchaseAccepted;
 import com.minetenant.minetenantserver.network.PurchasePacketHandler;
 import com.minetenant.minetenantserver.network.PurchaseRequest;
 import com.minetenant.minetenantserver.purchase.FixturePurchaseService;
+import com.minetenant.minetenantserver.store.MarkerPosition;
+import com.minetenant.minetenantserver.store.StoreInteractionHandler;
+import com.minetenant.minetenantserver.store.StoreInteractionListener;
+import com.minetenant.minetenantserver.store.StoreMarker;
+import com.minetenant.minetenantserver.store.StoreMarkerRegistry;
+import com.minetenant.minetenantserver.store.StorePlot;
 
 public class Minetenantserver implements ModInitializer {
 
@@ -97,6 +103,19 @@ public class Minetenantserver implements ModInitializer {
         PayloadTypeRegistry.playC2S().register(PurchaseRequest.ID, PurchaseRequest.CODEC);
         PayloadTypeRegistry.playS2C().register(PurchaseAccepted.ID, PurchaseAccepted.CODEC);
         PurchasePacketHandler.register(new FixturePurchaseService());
+
+        // 店舗markerの右クリック。markerの座標が決まる(#52)までは、開発環境だけtest用の1件を登録する
+        StoreMarkerRegistry storeMarkers = new StoreMarkerRegistry();
+        if (FabricLoader.getInstance().isDevelopmentEnvironment()) {
+            String overworld = "minecraft:overworld";
+            storeMarkers.register(new StoreMarker("store-a",
+                    new MarkerPosition(overworld, 0, -60, 0),
+                    new StorePlot(overworld, -8, -64, -8, 8, -50, 8)));
+        }
+        // 今はlogに出すだけ(商品一覧を開くのは別Issue)
+        StoreInteractionListener.register(new StoreInteractionHandler(storeMarkers),
+                (player, result) -> LOGGER.info("Store marker used: player={}, storeId={}",
+                        player.getName().getString(), result.storeId()));
 
         // Ping を受けたら、受け取った値をそのまま Pong で返す
         ServerPlayNetworking.registerGlobalReceiver(PingPayload.ID, (payload, context) -> {
