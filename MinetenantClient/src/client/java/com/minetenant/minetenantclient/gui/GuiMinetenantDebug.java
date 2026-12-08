@@ -13,6 +13,7 @@ import fi.dy.masa.malilib.util.StringUtils;
 
 import com.minetenant.minetenantclient.catalog.ProductDetailFixtures;
 import com.minetenant.minetenantclient.catalog.ProductDetailViewModel;
+import com.minetenant.minetenantclient.network.PurchaseResult;
 import com.minetenant.minetenantclient.network.PurchaseResultCode;
 import com.minetenant.minetenantclient.purchase.PurchaseErrorMapper;
 import com.minetenant.minetenantclient.debug.DebugLog;
@@ -79,13 +80,14 @@ public class GuiMinetenantDebug extends BaseScreen {
 
         // 購入結果GUIを結果コードごとに確認する
         int resultX = MARGIN;
-        for (PurchaseResultCode code : new PurchaseResultCode[] { PurchaseResultCode.ACCEPTED, PurchaseResultCode.SOLD,
-                PurchaseResultCode.NOT_LINKED, PurchaseResultCode.SELF_PURCHASE, PurchaseResultCode.SERVICE_ERROR, PurchaseResultCode.BUSY,
+        for (PurchaseResultCode code : new PurchaseResultCode[] { PurchaseResultCode.ACCEPTED, PurchaseResultCode.SOLD_OUT,
+                PurchaseResultCode.NOT_LINKED, PurchaseResultCode.SELF_PURCHASE, PurchaseResultCode.UNAVAILABLE, PurchaseResultCode.BUSY,
                 PurchaseResultCode.UNKNOWN }) {
             ButtonGeneric button = new ButtonGeneric(resultX, 120, FIXTURE_BUTTON_WIDTH, BUTTON_HEIGHT,
                     StringUtils.translate(PurchaseErrorMapper.map(code).titleKey()));
             this.addButton(button,
-                    (btn, mouseButton) -> ProductListFixtureLauncher.openPurchaseResult(this, "fixture", code));
+                    (btn, mouseButton) -> ProductListFixtureLauncher.openPurchaseResult(this, "fixture",
+                            new PurchaseResult(code, "fixture-transaction")));
             resultX += FIXTURE_BUTTON_WIDTH + 4;
         }
 

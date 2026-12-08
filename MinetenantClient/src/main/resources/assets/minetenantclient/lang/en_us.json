@@ -76,6 +76,7 @@
     "minetenantclient.gui.button.purchase_result.back_to_list": "Back to list",
     "minetenantclient.gui.button.purchase_result.link_account": "Link account",
     "minetenantclient.gui.button.purchase_result.recheck": "Check product status",
+    "minetenantclient.gui.purchase_result.transaction_id": "Transaction ID: %s",
     "minetenantclient.gui.purchase_result.success.title": "Purchase complete",
     "minetenantclient.gui.purchase_result.success.message": "Thank you for your purchase",
     "minetenantclient.gui.purchase_result.sold.title": "Could not purchase",
@@ -87,7 +88,7 @@
     "minetenantclient.gui.purchase_result.not_purchased.title": "Could not purchase",
     "minetenantclient.gui.purchase_result.not_purchased.message": "The purchase was not made. Please try again later",
     "minetenantclient.gui.purchase_result.communication_failed.title": "Communication failed",
-    "minetenantclient.gui.purchase_result.communication_failed.message": "We could not confirm the purchase. Please check the product status",
+    "minetenantclient.gui.purchase_result.communication_failed.message": "The purchase was not made. Please check your connection",
     "minetenantclient.gui.purchase_result.unknown.title": "Result unavailable",
     "minetenantclient.gui.purchase_result.unknown.message": "We could not confirm whether the purchase went through. Please check the product status",
 

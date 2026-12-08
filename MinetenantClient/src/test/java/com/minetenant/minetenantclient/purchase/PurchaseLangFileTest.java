@@ -16,6 +16,7 @@ class PurchaseLangFileTest {
     private static List<String> keys() {
         List<String> keys = new ArrayList<>(List.of(
                 "minetenantclient.gui.title.purchase_result",
+                "minetenantclient.gui.purchase_result.transaction_id",
                 "minetenantclient.gui.button.purchase_result.back_to_list",
                 "minetenantclient.gui.button.purchase_result.link_account",
                 "minetenantclient.gui.button.purchase_result.recheck"));

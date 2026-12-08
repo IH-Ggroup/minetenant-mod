@@ -76,6 +76,7 @@
     "minetenantclient.gui.button.purchase_result.back_to_list": "一覧へ戻る",
     "minetenantclient.gui.button.purchase_result.link_account": "アカウントを連携する",
     "minetenantclient.gui.button.purchase_result.recheck": "商品の状態を確認する",
+    "minetenantclient.gui.purchase_result.transaction_id": "取引ID: %s",
     "minetenantclient.gui.purchase_result.success.title": "購入が完了しました",
     "minetenantclient.gui.purchase_result.success.message": "ご購入ありがとうございます",
     "minetenantclient.gui.purchase_result.sold.title": "購入できませんでした",
@@ -87,7 +88,7 @@
     "minetenantclient.gui.purchase_result.not_purchased.title": "購入できませんでした",
     "minetenantclient.gui.purchase_result.not_purchased.message": "購入は行われていません。しばらくしてからもう一度お試しください",
     "minetenantclient.gui.purchase_result.communication_failed.title": "通信に失敗しました",
-    "minetenantclient.gui.purchase_result.communication_failed.message": "購入できたか確認できていません。商品の状態を確認してください",
+    "minetenantclient.gui.purchase_result.communication_failed.message": "購入は行われていません。接続を確認してください",
     "minetenantclient.gui.purchase_result.unknown.title": "結果を確認できませんでした",
     "minetenantclient.gui.purchase_result.unknown.message": "購入できたか分かりません。商品の状態を確認してください",
 

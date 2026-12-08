@@ -20,7 +20,7 @@ class PurchaseErrorMapperTest {
 
     @Test
     void soldGoesBackToList() {
-        PurchaseResultViewModel vm = PurchaseErrorMapper.map(PurchaseResultCode.SOLD);
+        PurchaseResultViewModel vm = PurchaseErrorMapper.map(PurchaseResultCode.SOLD_OUT);
         assertEquals(PurchaseOutcome.SOLD, vm.outcome());
         assertEquals(PurchaseAction.BACK_TO_LIST, vm.primaryAction());
     }
@@ -40,8 +40,8 @@ class PurchaseErrorMapperTest {
     }
 
     @Test
-    void serviceErrorIsCommunicationFailureWithRecheck() {
-        PurchaseResultViewModel vm = PurchaseErrorMapper.map(PurchaseResultCode.SERVICE_ERROR);
+    void unavailableIsCommunicationFailureWithRecheck() {
+        PurchaseResultViewModel vm = PurchaseErrorMapper.map(PurchaseResultCode.UNAVAILABLE);
         assertEquals(PurchaseOutcome.COMMUNICATION_FAILED, vm.outcome());
         assertEquals(PurchaseAction.RECHECK, vm.primaryAction());
     }
@@ -56,7 +56,8 @@ class PurchaseErrorMapperTest {
     @Test
     void rejectedBeforePurchaseIsNotUnknown() {
         for (PurchaseResultCode code : new PurchaseResultCode[] { PurchaseResultCode.INVALID_REQUEST,
-                PurchaseResultCode.BUSY, PurchaseResultCode.REQUEST_ID_CONFLICT }) {
+                PurchaseResultCode.BUSY, PurchaseResultCode.REQUEST_ID_CONFLICT, PurchaseResultCode.NOT_FOUND,
+                PurchaseResultCode.AUTH_FAILED, PurchaseResultCode.FAILED }) {
             PurchaseResultViewModel vm = PurchaseErrorMapper.map(code);
             assertEquals(PurchaseOutcome.NOT_PURCHASED, vm.outcome(), code.name());
             assertEquals(PurchaseAction.BACK_TO_LIST, vm.primaryAction(), code.name());

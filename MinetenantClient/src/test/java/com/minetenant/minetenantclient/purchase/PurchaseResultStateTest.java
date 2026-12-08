@@ -40,13 +40,13 @@ class PurchaseResultStateTest {
     @Test
     void transactionIdIsKeptOnlyOnSuccess() {
         assertEquals(Optional.of("tx-1"), open(PurchaseResultCode.ACCEPTED, "tx-1").transactionId());
-        assertEquals(Optional.empty(), open(PurchaseResultCode.SOLD, "tx-1").transactionId());
+        assertEquals(Optional.empty(), open(PurchaseResultCode.SOLD_OUT, "tx-1").transactionId());
         assertEquals(Optional.empty(), open(PurchaseResultCode.UNKNOWN, "tx-1").transactionId());
     }
 
     @Test
     void primaryActionNotifiesOnce() {
-        PurchaseResultState state = open(PurchaseResultCode.SOLD, null);
+        PurchaseResultState state = open(PurchaseResultCode.SOLD_OUT, null);
 
         assertTrue(state.activatePrimary());
         assertFalse(state.activatePrimary());
@@ -56,7 +56,7 @@ class PurchaseResultStateTest {
 
     @Test
     void soldAndSuccessRouteToBackToList() {
-        open(PurchaseResultCode.SOLD, null).activatePrimary();
+        open(PurchaseResultCode.SOLD_OUT, null).activatePrimary();
         open(PurchaseResultCode.ACCEPTED, null).activatePrimary();
         assertEquals(List.of("list", "list"), calls);
     }

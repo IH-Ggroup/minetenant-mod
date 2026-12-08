@@ -86,6 +86,11 @@ public class PurchaseResultGui extends BaseScreen {
 
         this.drawCentered(context, StringUtils.translate(vm.titleKey()), centerX, y, this.titleColor(vm));
         this.drawCentered(context, StringUtils.translate(vm.messageKey()), centerX, y + LINE_HEIGHT + 8, COLOR_HINT);
+
+        // 取引IDは成功のときだけ state が持つ
+        this.state.transactionId().ifPresent(id -> this.drawCentered(context,
+                StringUtils.translate("minetenantclient.gui.purchase_result.transaction_id", id), centerX,
+                this.getScreenHeight() / 2 + 8, COLOR_HINT));
     }
 
     private int titleColor(PurchaseResultViewModel vm) {

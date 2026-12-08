@@ -34,7 +34,8 @@ import com.minetenant.minetenantserver.network.ProductDetailResponse;
 import com.minetenant.minetenantserver.network.PurchaseAccepted;
 import com.minetenant.minetenantserver.network.PurchasePacketHandler;
 import com.minetenant.minetenantserver.network.PurchaseRequest;
-import com.minetenant.minetenantserver.purchase.FixturePurchaseService;
+import com.minetenant.minetenantserver.purchase.HonoPurchaseService;
+import com.minetenant.minetenantserver.purchase.PurchaseRequestController;
 
 public class Minetenantserver implements ModInitializer {
 
@@ -93,10 +94,11 @@ public class Minetenantserver implements ModInitializer {
         PayloadTypeRegistry.playS2C().register(ProductDetailResponse.ID, ProductDetailResponse.CODEC);
         ProductDetailPacketHandler.register(new HonoProductDetailService(apiClient));
 
-        // 購入要求の受信と結果の返信。今はfixtureで受け付ける(Hono接続は #46)
+        // 購入要求の受信と結果の返信。Honoの購入APIで確定する
         PayloadTypeRegistry.playC2S().register(PurchaseRequest.ID, PurchaseRequest.CODEC);
         PayloadTypeRegistry.playS2C().register(PurchaseAccepted.ID, PurchaseAccepted.CODEC);
-        PurchasePacketHandler.register(new FixturePurchaseService());
+        PurchasePacketHandler.register(new HonoPurchaseService(apiClient),
+                PurchaseRequestController.timeoutFor(config.readTimeout()));
 
         // Ping を受けたら、受け取った値をそのまま Pong で返す
         ServerPlayNetworking.registerGlobalReceiver(PingPayload.ID, (payload, context) -> {

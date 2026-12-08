@@ -1,5 +1,7 @@
 package com.minetenant.minetenantserver.network;
 
+import java.time.Duration;
+
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.network.ServerPlayerEntity;
 
@@ -20,20 +22,22 @@ public final class PurchasePacketHandler {
     private PurchasePacketHandler() {
     }
 
-    public static void register(PurchaseService service) {
-        PurchaseRequestController controller = new PurchaseRequestController(service);
+    /** timeout: serviceの完了を待つ上限。HTTPのread-timeoutより長くすること(PurchaseRequestController#timeoutFor)。 */
+    public static void register(PurchaseService service, Duration timeout) {
+        PurchaseRequestController controller = new PurchaseRequestController(service, timeout);
 
         ServerPlayNetworking.registerGlobalReceiver(PurchaseRequest.ID, (payload, context) -> {
             ServerPlayerEntity player = context.player();
             String requestId = payload.requestId();
 
             // 完了後の送信はserver threadで行い、その間に切断したplayerには送らない
-            controller.process(player.getUuid(), requestId, payload.productId()).thenAccept(code ->
+            controller.process(player.getUuid(), requestId, payload.productId()).thenAccept(result ->
                     context.server().execute(() -> {
                         LOGGER.info("Purchase request handled: player={}, result={}",
-                                player.getName().getString(), code);
+                                player.getName().getString(), result.code());
                         if (player.networkHandler != null && player.networkHandler.isConnectionOpen()) {
-                            ServerPlayNetworking.send(player, new PurchaseAccepted(requestId, code));
+                            ServerPlayNetworking.send(player, new PurchaseAccepted(requestId, result.code(),
+                                    result.transactionId()));
                         }
                     }));
         });

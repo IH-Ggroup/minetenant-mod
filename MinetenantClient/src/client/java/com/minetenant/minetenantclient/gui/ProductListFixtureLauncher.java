@@ -18,7 +18,7 @@ import com.minetenant.minetenantclient.catalog.ProductDetailViewModel;
 import com.minetenant.minetenantclient.catalog.PurchaseConfirmState;
 import com.minetenant.minetenantclient.debug.DebugLog;
 import com.minetenant.minetenantclient.network.PurchasePackets;
-import com.minetenant.minetenantclient.network.PurchaseResultCode;
+import com.minetenant.minetenantclient.network.PurchaseResult;
 import com.minetenant.minetenantclient.purchase.PurchaseErrorMapper;
 import com.minetenant.minetenantclient.purchase.PurchaseResultState;
 
@@ -142,12 +142,13 @@ public final class ProductListFixtureLauncher {
             public void onConfirm(String productId) {
                 DebugLog.add(DebugLog.Level.INFO,
                         String.format(StringUtils.translate("minetenantclient.debug.log.purchase_confirmed"), productId));
-                PurchasePackets.CLIENT.confirm(productId, code -> {
+                PurchasePackets.CLIENT.confirm(productId, result -> {
                     DebugLog.add(DebugLog.Level.INFO,
-                            String.format(StringUtils.translate("minetenantclient.debug.log.purchase_result"), code));
+                            String.format(StringUtils.translate("minetenantclient.debug.log.purchase_result"),
+                                    result.code()));
                     // 結果が遅れて届いたとき、別の画面やゲーム画面の上に出さない
                     if (MinecraftClient.getInstance().currentScreen instanceof PurchaseConfirmGui) {
-                        openPurchaseResult(list, productId, code);
+                        openPurchaseResult(list, productId, result);
                     }
                 });
             }
@@ -159,9 +160,10 @@ public final class ProductListFixtureLauncher {
         }).ifPresent(state -> BaseScreen.openScreen(new PurchaseConfirmGui(parent, state)));
     }
 
-    /** 購入結果を表示する。取引IDは今のpacketにないため空(#46で追加)。 */
-    public static void openPurchaseResult(Screen list, String productId, PurchaseResultCode code) {
-        PurchaseResultState state = PurchaseResultState.open(PurchaseErrorMapper.map(code), Optional.empty(),
+    /** 購入結果を表示する。 */
+    public static void openPurchaseResult(Screen list, String productId, PurchaseResult result) {
+        PurchaseResultState state = PurchaseResultState.open(PurchaseErrorMapper.map(result.code()),
+                Optional.of(result.transactionId()).filter(id -> !id.isEmpty()),
                 new PurchaseResultState.Listener() {
                     @Override
                     public void onBackToList() {

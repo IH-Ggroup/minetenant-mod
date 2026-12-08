@@ -5,7 +5,7 @@ package com.minetenant.minetenantserver.network;
  * 一度付けた数値は変更しない。
  */
 public enum PurchaseResultCode {
-    /** serviceが受け付けた */
+    /** 購入が成立した */
     ACCEPTED(0),
     /** IDの形式が不正 */
     INVALID_REQUEST(1),
@@ -15,14 +15,20 @@ public enum PurchaseResultCode {
     BUSY(3),
     /** 結果が分からない(例外、timeoutなど) */
     UNKNOWN(4),
-    /** 商品がすでに売却済み */
-    SOLD(5),
-    /** アカウントが未連携 */
-    NOT_LINKED(6),
-    /** 自分の出品物を購入しようとした */
-    SELF_PURCHASE(7),
-    /** 購入serviceとの通信に失敗した */
-    SERVICE_ERROR(8);
+    /** 接続中のplayerがWebアカウントに連携されていない */
+    NOT_LINKED(5),
+    /** 自分が出品した商品は購入できない */
+    SELF_PURCHASE(6),
+    /** 商品がすでに売り切れ */
+    SOLD_OUT(7),
+    /** 商品が存在しない、または削除された */
+    NOT_FOUND(8),
+    /** Serverの認証に失敗した(設定の問題) */
+    AUTH_FAILED(9),
+    /** 購入要求がHonoに送られていない(接続できないなど) */
+    UNAVAILABLE(10),
+    /** 上記以外の確定した失敗 */
+    FAILED(11);
 
     private final int id;
 

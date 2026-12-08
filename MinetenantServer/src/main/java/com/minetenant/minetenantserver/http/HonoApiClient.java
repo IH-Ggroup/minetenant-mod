@@ -9,7 +9,9 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
@@ -40,6 +42,9 @@ public final class HonoApiClient implements AutoCloseable {
     private static final int MAX_THREADS = 4;
     // 仮置き。backendのapi.mdで確定したら直す
     private static final String REQUEST_ID_HEADER = "X-Request-Id";
+    /** 呼び出し側のextraHeadersで上書きさせないheader(小文字)。 */
+    private static final Set<String> RESERVED_HEADERS =
+            Set.of("authorization", "content-type", "accept", "x-request-id");
     /** Fabric Server認証(Bearer)を付ける対象。api.mdの「保護するpath」に合わせ、このprefix配下だけに付ける。 */
     private static final String MINECRAFT_PATH_PREFIX = "/api/v1/minecraft/";
     // api.mdの「認証結果とerror」で固定されたcode
@@ -93,11 +98,22 @@ public final class HonoApiClient implements AutoCloseable {
         return post(path, requestId, body, (Type) type);
     }
 
+    /** 呼び出しごとのheaderを付けてPOSTする。Authorization・Content-Type・Accept・X-Request-Idは上書きできない(無視する)。 */
+    public <T> CompletableFuture<PostOutcome<T>> post(String path, String requestId, Object body,
+            Map<String, String> extraHeaders, Class<T> type) {
+        return post(path, requestId, body, extraHeaders, (Type) type);
+    }
+
+    public <T> CompletableFuture<PostOutcome<T>> post(String path, String requestId, Object body, Type type) {
+        return post(path, requestId, body, Map.of(), type);
+    }
+
     /**
      * JSON本文をPOSTする。requestIdを付ける。Minecraft routeにはFabric Server認証(Bearer)を付ける。
      * requestIdは呼び出し側が持ち、結果不明(Unknown)からの再送では同じ値を渡すこと。
      */
-    public <T> CompletableFuture<PostOutcome<T>> post(String path, String requestId, Object body, Type type) {
+    public <T> CompletableFuture<PostOutcome<T>> post(String path, String requestId, Object body,
+            Map<String, String> extraHeaders, Type type) {
         if (lacksRequiredToken(path)) {
             return CompletableFuture.completedFuture(
                     loggedPost(path, new PostOutcome.NotSent<>(ApiError.Kind.UNAUTHORIZED)));
@@ -111,9 +127,16 @@ public final class HonoApiClient implements AutoCloseable {
         }
         return this.<PostOutcome<T>>execute(
                 () -> {
-                    return newRequest(path)
+                    HttpRequest.Builder request = newRequest(path)
                             .header("Content-Type", "application/json; charset=utf-8")
-                            .header(REQUEST_ID_HEADER, requestId)
+                            .header(REQUEST_ID_HEADER, requestId);
+                    // 予約済みのheaderは上書きさせない。それ以外は同名があれば置き換える(二重に送らない)
+                    extraHeaders.forEach((name, value) -> {
+                        if (!RESERVED_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
+                            request.setHeader(name, value);
+                        }
+                    });
+                    return request
                             .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
                             .build();
                 },
