@@ -6,6 +6,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -14,6 +15,12 @@ import org.slf4j.LoggerFactory;
 
 import com.minetenant.minetenantserver.catalog.FixtureCatalogService;
 import com.minetenant.minetenantserver.catalog.HonoProductDetailService;
+import com.minetenant.minetenantserver.catalog.ExecutorPollScheduler;
+import com.minetenant.minetenantserver.catalog.HonoProductFetcher;
+import com.minetenant.minetenantserver.catalog.PollScheduler;
+import com.minetenant.minetenantserver.catalog.PollingLifecycle;
+import com.minetenant.minetenantserver.catalog.ProductCache;
+import com.minetenant.minetenantserver.catalog.ProductPoller;
 import com.minetenant.minetenantserver.catalog.ProductStatus;
 import com.minetenant.minetenantserver.catalog.ProductSummary;
 import com.minetenant.minetenantserver.config.HonoConfig;
@@ -43,6 +50,13 @@ public class Minetenantserver implements ModInitializer {
     private static HonoConfig config;
 
     private static HonoApiClient apiClient;
+
+    private static final ProductCache productCache = new ProductCache();
+
+    /** 商品状態をpollで更新しているcache。配信への接続は別Issue。 */
+    public static ProductCache getProductCache() {
+        return productCache;
+    }
 
     public static HonoConfig getConfig() {
         return config;
@@ -87,6 +101,20 @@ public class Minetenantserver implements ModInitializer {
                         new ProductSummary("product-a2", "store-a", "Sample hat", 500, ProductStatus.SOLD)),
                 "store-empty", List.of());
         CatalogPacketHandler.register(new FixtureCatalogService(fixtureProducts), fixtureProducts::containsKey);
+
+        // 商品状態を2.5秒ごとにpollしてcacheを更新する。店舗の供給元は今はfixture(#39で登録店舗に差し替える)
+        PollScheduler pollScheduler = new ExecutorPollScheduler();
+        ProductPoller productPoller = new ProductPoller(new HonoProductFetcher(apiClient), productCache,
+                fixtureProducts::keySet);
+        PollingLifecycle pollingLifecycle = new PollingLifecycle(productPoller, pollScheduler,
+                Duration.ofMillis(2500));
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            if (config.hasToken()) {
+                pollingLifecycle.start();
+            }
+        });
+        // Server停止時にpollを止める。scheduleのthreadもここで終了する(apiClientのcloseと順不同でも、残りの通信はREJECTEDになるだけ)
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> pollingLifecycle.stop());
 
         // 商品詳細の受信と結果の返信。Honoから毎回最新を取得する(公開GETなのでServer認証は不要)
         PayloadTypeRegistry.playC2S().register(ProductDetailRequest.ID, ProductDetailRequest.CODEC);
