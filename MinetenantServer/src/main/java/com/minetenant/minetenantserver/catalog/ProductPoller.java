@@ -95,7 +95,14 @@ public final class ProductPoller implements AutoCloseable {
 
     private void apply(String storeId, ApiResult<List<ProductSummary>> result) {
         if (result instanceof ApiResult.Success<List<ProductSummary>> success) {
+            // 前回から変わったときだけinfoで出す(2.5秒ごとに出さない)
+            boolean changed = !this.cache.get(storeId).map(success.data()::equals).orElse(false);
             this.cache.put(storeId, success.data());
+            if (changed) {
+                long available = success.data().stream().filter(p -> p.status() == ProductStatus.AVAILABLE).count();
+                LOGGER.info("Product cache changed: store={}, total={}, available={}, sold={}", storeId,
+                        success.data().size(), available, success.data().size() - available);
+            }
             return;
         }
 
