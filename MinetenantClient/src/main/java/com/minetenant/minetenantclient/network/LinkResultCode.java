@@ -6,10 +6,20 @@ package com.minetenant.minetenantclient.network;
  */
 public enum LinkResultCode {
     SUCCESS(0),
-    /** コードが無効・期限切れ・使用済みなどで受け付けられなかった */
+    /** コードが存在しない・形式が不正で受け付けられなかった */
     CODE_REJECTED(1),
     /** 上記以外の失敗 */
-    UNKNOWN(2);
+    UNKNOWN(2),
+    /** コードの有効期限が切れている */
+    CODE_EXPIRED(3),
+    /** コードがすでに使用済み */
+    CODE_USED(4),
+    /** Webのアカウントがすでに別のMinecraftアカウントと連携済み */
+    ACCOUNT_ALREADY_LINKED(5),
+    /** このMinecraftアカウントがすでに別のWebアカウントと連携済み */
+    UUID_ALREADY_LINKED(6),
+    /** Serverの認証に失敗した(Server側の設定の問題) */
+    AUTH_FAILED(7);
 
     private final int id;
 

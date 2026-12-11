@@ -26,7 +26,7 @@ import com.minetenant.minetenantserver.catalog.ProductSummary;
 import com.minetenant.minetenantserver.config.HonoConfig;
 import com.minetenant.minetenantserver.config.HonoConfigLoader;
 import com.minetenant.minetenantserver.http.HonoApiClient;
-import com.minetenant.minetenantserver.link.FixtureLinkService;
+import com.minetenant.minetenantserver.link.HonoLinkService;
 import com.minetenant.minetenantserver.network.CatalogPacketHandler;
 import com.minetenant.minetenantserver.network.CatalogRequest;
 import com.minetenant.minetenantserver.network.CatalogResponse;
@@ -42,6 +42,12 @@ import com.minetenant.minetenantserver.network.PurchaseAccepted;
 import com.minetenant.minetenantserver.network.PurchasePacketHandler;
 import com.minetenant.minetenantserver.network.PurchaseRequest;
 import com.minetenant.minetenantserver.purchase.FixturePurchaseService;
+import com.minetenant.minetenantserver.store.MarkerPosition;
+import com.minetenant.minetenantserver.store.StoreInteractionHandler;
+import com.minetenant.minetenantserver.store.StoreInteractionListener;
+import com.minetenant.minetenantserver.store.StoreMarker;
+import com.minetenant.minetenantserver.store.StoreMarkerRegistry;
+import com.minetenant.minetenantserver.store.StorePlot;
 
 public class Minetenantserver implements ModInitializer {
 
@@ -87,8 +93,8 @@ public class Minetenantserver implements ModInitializer {
         PayloadTypeRegistry.playC2S().register(LinkAccountRequest.ID, LinkAccountRequest.CODEC);
         PayloadTypeRegistry.playS2C().register(LinkAccountResponse.ID, LinkAccountResponse.CODEC);
 
-        // 連携コード: 今はfixtureで判定する(Hono接続は別Issue)
-        LinkPacketHandler.register(new FixtureLinkService());
+        // 連携コード: Honoの連携APIで消費する。UUIDはServerが接続中playerから取る
+        LinkPacketHandler.register(new HonoLinkService(apiClient));
 
         // 商品一覧の受信と結果の返信
         PayloadTypeRegistry.playC2S().register(CatalogRequest.ID, CatalogRequest.CODEC);
@@ -125,6 +131,19 @@ public class Minetenantserver implements ModInitializer {
         PayloadTypeRegistry.playC2S().register(PurchaseRequest.ID, PurchaseRequest.CODEC);
         PayloadTypeRegistry.playS2C().register(PurchaseAccepted.ID, PurchaseAccepted.CODEC);
         PurchasePacketHandler.register(new FixturePurchaseService());
+
+        // 店舗markerの右クリック。markerの座標が決まる(#52)までは、開発環境だけtest用の1件を登録する
+        StoreMarkerRegistry storeMarkers = new StoreMarkerRegistry();
+        if (FabricLoader.getInstance().isDevelopmentEnvironment()) {
+            String overworld = "minecraft:overworld";
+            storeMarkers.register(new StoreMarker("store-a",
+                    new MarkerPosition(overworld, 0, -60, 0),
+                    new StorePlot(overworld, -8, -64, -8, 8, -50, 8)));
+        }
+        // 今はlogに出すだけ(商品一覧を開くのは別Issue)
+        StoreInteractionListener.register(new StoreInteractionHandler(storeMarkers),
+                (player, result) -> LOGGER.info("Store marker used: player={}, storeId={}",
+                        player.getName().getString(), result.storeId()));
 
         // Ping を受けたら、受け取った値をそのまま Pong で返す
         ServerPlayNetworking.registerGlobalReceiver(PingPayload.ID, (payload, context) -> {
