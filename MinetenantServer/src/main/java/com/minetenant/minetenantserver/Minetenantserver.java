@@ -6,7 +6,6 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -108,12 +107,12 @@ public class Minetenantserver implements ModInitializer {
                 "store-empty", List.of());
         CatalogPacketHandler.register(new FixtureCatalogService(fixtureProducts), fixtureProducts::containsKey);
 
-        // 商品状態を2.5秒ごとにpollしてcacheを更新する。店舗の供給元は今はfixture(#39で登録店舗に差し替える)
+        // 商品状態をhono.poll-interval-secondsごとにpollしてcacheを更新する。店舗の供給元は今はfixture(#39で登録店舗に差し替える)
         PollScheduler pollScheduler = new ExecutorPollScheduler();
         ProductPoller productPoller = new ProductPoller(new HonoCatalogService(apiClient), productCache,
                 fixtureProducts::keySet);
         PollingLifecycle pollingLifecycle = new PollingLifecycle(productPoller, pollScheduler,
-                Duration.ofMillis(2500));
+                config.pollInterval());
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             if (config.hasToken()) {
                 pollingLifecycle.start();

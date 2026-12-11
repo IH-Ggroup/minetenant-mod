@@ -1,6 +1,6 @@
 # 商品状態のpoll(Server側)
 
-Serverが商品状態を2.5秒ごとにHonoから取得し、`ProductCache` へ保存する。
+Serverが商品状態を`minetenant-server.properties`の`hono.poll-interval-seconds`(2秒以上、既定3秒)ごとにHonoから取得し、`ProductCache` へ保存する。
 取得先は `GET /api/v1/minecraft/stores/{storeId}/products`。tokenは`HonoApiClient`が付ける。
 
 ## 構成(`MinetenantServer/.../catalog/`)
