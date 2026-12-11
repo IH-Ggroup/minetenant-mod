@@ -8,7 +8,7 @@ Serverが商品状態を2.5秒ごとにHonoから取得し、`ProductCache` へ�
 | クラス | 役割 |
 | --- | --- |
 | `ProductCache` | 店舗ごとのimmutableな商品一覧。成功した店舗だけ丸ごと入れ替える |
-| `ProductFetcher` / `HonoProductFetcher` | 店舗1件の取得。結果は`ApiResult`で返す |
+| `HonoCatalogService`(既存の`CatalogService`) | 店舗1件の取得。pollerはこれをそのまま使う。結果は`CatalogResult` |
 | `ProductPoller` | 1回分のpoll。全体で実行中フラグを1つ持ち、店舗は順番に取得する |
 | `PollingLifecycle` | 定期実行の開始・停止・再開。`PollScheduler`を注入してfake clockでテストする |
 | `ExecutorPollScheduler` | 本番用。schedule()ごとにdaemon threadを1本作り、停止でthreadも終了する。再起動後に再度scheduleできる |
@@ -21,15 +21,14 @@ Serverが商品状態を2.5秒ごとにHonoから取得し、`ProductCache` へ�
 
 ## 失敗時の扱い
 
-| 結果 | cache | ログ |
+| 結果(`CatalogResultCode`) | cache | ログ |
 | --- | --- | --- |
-| 成功 | その店舗を入れ替える | なし |
-| 404(店舗なし) | その店舗を消す | warn |
-| 500・timeout・不正JSON・接続失敗 | 前回値を残す | warn |
-| 認証失敗(401・403・503) | 前回値を残す | error |
+| 成功 | その店舗を入れ替える。前回から変わったときだけinfo | info |
+| `STORE_NOT_FOUND`(404) | その店舗を消す | warn |
+| `SERVER_ERROR`・`TIMEOUT`・`UNKNOWN`・`INVALID_REQUEST` | 前回値を残す | warn |
+| `UNAUTHORIZED`(401・403・503) | 前回値を残す | error |
 
-応答のitemが1件でも不正(`price`がnull・負、`name`がnull)なら、その店舗の応答全体を不正として前回値を残す。
-未知のstatusは購入できない扱い(`SOLD`)にする。
+応答のitemが1件でも不正(別店舗の商品・`price`がnull・未知のstatusなど)なら、`CatalogResultMapper.fromHono`がその店舗の応答全体を`UNKNOWN`にし、前回値を残す。
 
 ## 未対応
 

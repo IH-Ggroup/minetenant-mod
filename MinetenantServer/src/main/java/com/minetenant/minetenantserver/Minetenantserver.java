@@ -16,7 +16,7 @@ import org.slf4j.LoggerFactory;
 import com.minetenant.minetenantserver.catalog.FixtureCatalogService;
 import com.minetenant.minetenantserver.catalog.HonoProductDetailService;
 import com.minetenant.minetenantserver.catalog.ExecutorPollScheduler;
-import com.minetenant.minetenantserver.catalog.HonoProductFetcher;
+import com.minetenant.minetenantserver.catalog.HonoCatalogService;
 import com.minetenant.minetenantserver.catalog.PollScheduler;
 import com.minetenant.minetenantserver.catalog.PollingLifecycle;
 import com.minetenant.minetenantserver.catalog.ProductCache;
@@ -110,7 +110,7 @@ public class Minetenantserver implements ModInitializer {
 
         // 商品状態を2.5秒ごとにpollしてcacheを更新する。店舗の供給元は今はfixture(#39で登録店舗に差し替える)
         PollScheduler pollScheduler = new ExecutorPollScheduler();
-        ProductPoller productPoller = new ProductPoller(new HonoProductFetcher(apiClient), productCache,
+        ProductPoller productPoller = new ProductPoller(new HonoCatalogService(apiClient), productCache,
                 fixtureProducts::keySet);
         PollingLifecycle pollingLifecycle = new PollingLifecycle(productPoller, pollScheduler,
                 Duration.ofMillis(2500));

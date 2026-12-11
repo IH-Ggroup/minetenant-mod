@@ -14,34 +14,33 @@ import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 
-import com.minetenant.minetenantserver.http.ApiError;
-import com.minetenant.minetenantserver.http.ApiResult;
+import com.minetenant.minetenantserver.network.CatalogResultCode;
 
 class ProductPollerTest {
 
     /** 呼び出しを記録し、手動で完了させるfake。 */
-    static final class FakeFetcher implements ProductFetcher {
+    static final class FakeFetcher implements CatalogService {
         final List<String> calls = new ArrayList<>();
-        final Map<String, CompletableFuture<ApiResult<List<ProductSummary>>>> pending = new LinkedHashMap<>();
+        final Map<String, CompletableFuture<CatalogResult>> pending = new LinkedHashMap<>();
         RuntimeException toThrow;
 
         @Override
-        public CompletableFuture<ApiResult<List<ProductSummary>>> fetch(String storeId) {
+        public CompletableFuture<CatalogResult> fetchProducts(String storeId) {
             calls.add(storeId);
             if (toThrow != null) {
                 throw toThrow;
             }
-            CompletableFuture<ApiResult<List<ProductSummary>>> f = new CompletableFuture<>();
+            CompletableFuture<CatalogResult> f = new CompletableFuture<>();
             pending.put(storeId, f);
             return f;
         }
 
         void complete(String storeId, List<ProductSummary> products) {
-            pending.remove(storeId).complete(new ApiResult.Success<>(products));
+            pending.remove(storeId).complete(CatalogResult.success(products));
         }
 
-        void fail(String storeId, ApiError.Kind kind) {
-            pending.remove(storeId).complete(new ApiResult.Failure<>(ApiError.of(kind)));
+        void fail(String storeId, CatalogResultCode code) {
+            pending.remove(storeId).complete(CatalogResult.failure(code));
         }
     }
 
@@ -95,8 +94,8 @@ class ProductPollerTest {
 
     @Test
     void failureKeepsLastGoodValue() {
-        for (ApiError.Kind kind : List.of(ApiError.Kind.SERVER_ERROR, ApiError.Kind.TIMEOUT,
-                ApiError.Kind.UNAUTHORIZED, ApiError.Kind.INVALID_JSON)) {
+        for (CatalogResultCode kind : List.of(CatalogResultCode.SERVER_ERROR, CatalogResultCode.TIMEOUT,
+                CatalogResultCode.UNAUTHORIZED, CatalogResultCode.UNKNOWN, CatalogResultCode.INVALID_REQUEST)) {
             poller.pollOnce();
             fetcher.complete("store-a", List.of(product("store-a", ProductStatus.AVAILABLE)));
 
@@ -115,7 +114,7 @@ class ProductPollerTest {
         fetcher.complete("store-a", List.of(product("store-a", ProductStatus.AVAILABLE)));
 
         poller.pollOnce();
-        fetcher.fail("store-a", ApiError.Kind.NOT_FOUND);
+        fetcher.fail("store-a", CatalogResultCode.STORE_NOT_FOUND);
 
         assertTrue(cache.get("store-a").isEmpty());
     }
@@ -125,7 +124,7 @@ class ProductPollerTest {
         stores = new java.util.LinkedHashSet<>(List.of("store-a", "store-b"));
 
         poller.pollOnce();
-        fetcher.fail("store-a", ApiError.Kind.TIMEOUT);
+        fetcher.fail("store-a", CatalogResultCode.TIMEOUT);
         fetcher.complete("store-b", List.of(product("store-b", ProductStatus.SOLD)));
 
         assertTrue(cache.get("store-a").isEmpty());

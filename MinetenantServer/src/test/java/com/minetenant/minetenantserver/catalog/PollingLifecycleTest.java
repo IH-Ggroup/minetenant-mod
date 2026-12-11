@@ -11,7 +11,6 @@ import java.util.concurrent.CompletableFuture;
 
 import org.junit.jupiter.api.Test;
 
-import com.minetenant.minetenantserver.http.ApiResult;
 
 class PollingLifecycleTest {
 
@@ -137,7 +136,7 @@ class PollingLifecycleTest {
     void staleResultAfterStopDoesNotUpdateCache() {
         lifecycle.start();
         lifecycle.stop();
-        fetcher.pending.get("store-a").complete(new ApiResult.Success<>(List.of(
+        fetcher.pending.get("store-a").complete(CatalogResult.success(List.of(
                 new ProductSummary("p1", "store-a", "Name", 100, ProductStatus.AVAILABLE))));
 
         assertTrue(cache.get("store-a").isEmpty());
