@@ -104,7 +104,7 @@ PENDING ──確定──→ DONE(ACCEPTED / 業務エラー)
 
 - 結果不明の間は、同じ `requestId` と `productId` を保持する。確定ボタンを連打しても、新しい `requestId` は作らず、保持中の操作を待つ。
 - 未解決の操作は、config dir内に、接続先Server・player UUIDごとに分けてファイルへ保存する(`requestId`・`productId`・作成時刻だけ。原子的に更新し、tokenは含めない)。切断・Client再起動後も残る。
-- 再接続したら、保存した操作を同じ `requestId` で再確認要求として送る。結果が確定するか期限切れになるまで、別の商品の確定は受け付けない。
+- 再接続したら、保存した操作を同じ `requestId` で再確認要求として送る。確定するまで、同じ商品の確定は同じ `requestId` で確認し直す。別の商品を確定した場合は、古い操作を手放して新しい `requestId` を作る(`EXPIRED` が決まるまで、利用者が他の商品を買えなくなるのを避けるため)。
 - `UNKNOWN` を受けた後の「再確認」は、保持している同じ `requestId` を送る。商品を変えて確定した場合だけ、新しい `requestId` を作る。
 - 待っていない `requestId` の応答は無視する(#45から変更なし)。
 
@@ -114,7 +114,7 @@ Honoの冪等は同じ `requestId` の再送にだけ効く。そのため、切
 
 - 操作の鍵は「player UUID + `requestId`」。別playerや別の購入の結果は混ざらない。
 - **Clientが切断**: Clientは未解決の操作を保存したまま残す。Serverは再試行を続け、結果をregistryに保存する。再接続後にClientが同じ `requestId` を送ると、保存した結果(確定済みならその結果)を返す。
-- **Server再起動**: registryの未解決操作を、world save内の `data/minetenant/pending-purchases.json` へ保存する(原子的に書き換える。内容は player UUID・`requestId`・`productId`・状態・試行回数・作成時刻。tokenは含めない)。起動時に読み込み、同じ `requestId` で再確認を再開する。ファイルが壊れていたらログに出し、該当の操作は破棄せず別名で退避する。
+- **Server再起動**: registryの未解決操作を、world save内の `data/minetenant/pending-purchases.json` へ保存する(原子的に書き換える。内容は player UUID・`requestId`・`productId`・状態・試行回数・作成時刻。tokenは含めない)。起動時に読み込み、結果不明の操作として残す。Clientが同じ `requestId` を再送したときに、再確認(GET照会→POST再送)を行う(Serverが起動時に自動で再送することはしない)。再起動で失われた処理中の操作も、結果不明として扱う。ファイルが壊れていたらログに出し、該当の操作は破棄せず別名で退避する。
 - **結果の確認方法**: 先にGET(結果照会)で確認し、不明なら冪等POSTを同じ `requestId` で再送する(契約の手順)。どちらも同じ取引を取得するだけで、新しい取引は作らない。GETはProduct・Transaction・店舗pointsを更新しない。
 - 再試行の応答を受けたとき、`requestId` と `productId` が元の操作と一致しなければ破棄し、`UNKNOWN` とする(#46の `matches` と同じ)。
 - Server側の保存が失われた場合(ファイル削除など)も、Clientが保存した同じ `requestId` を再送すれば、Honoの冪等で同じ取引を取得できる。

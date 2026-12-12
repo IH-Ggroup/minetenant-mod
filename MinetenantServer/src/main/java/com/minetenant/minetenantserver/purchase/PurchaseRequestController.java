@@ -1,5 +1,6 @@
 package com.minetenant.minetenantserver.purchase;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -44,6 +45,13 @@ public class PurchaseRequestController {
 
     public PurchaseRequestController(PurchaseService service) {
         this(service, TIMEOUT);
+    }
+
+    /**
+     * 未解決の購入操作の保存先をつなぎ、保存済みの操作を読み込む。要求を受け付ける前に1回だけ呼ぶ。
+     */
+    public void attachStorage(Path file) {
+        this.registry.attach(new JsonPendingPurchaseStore(file));
     }
 
     /**
