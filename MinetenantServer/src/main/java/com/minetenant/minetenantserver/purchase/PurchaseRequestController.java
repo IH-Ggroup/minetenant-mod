@@ -1,10 +1,6 @@
 package com.minetenant.minetenantserver.purchase;
 
 import java.time.Duration;
-import java.util.HashMap;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -36,21 +32,11 @@ public class PurchaseRequestController {
     private static final Pattern REQUEST_ID_FORMAT =
             Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}");
 
-    private record Key(UUID buyer, String requestId) {
-    }
-
-    private record Operation(String productId, CompletableFuture<PurchaseResultCode> result) {
-    }
-
     private final PurchaseService service;
     private final Duration timeout;
 
-    // 以下のmapは lock の中でだけ触る
-    private final Object lock = new Object();
-    /** 処理中の要求。playerごとに1件。 */
-    private final Map<UUID, Map.Entry<String, Operation>> pending = new HashMap<>();
-    /** 完了した要求。完了した順に並ぶ。 */
-    private final LinkedHashMap<Key, Operation> completed = new LinkedHashMap<>();
+    private final PendingPurchaseRegistry registry =
+            new PendingPurchaseRegistry(MAX_COMPLETED_PER_PLAYER, MAX_COMPLETED_TOTAL);
 
     public PurchaseRequestController(PurchaseService service) {
         this(service, TIMEOUT);
@@ -81,34 +67,22 @@ public class PurchaseRequestController {
             return done(PurchaseResultCode.INVALID_REQUEST);
         }
 
-        Operation operation;
-        synchronized (this.lock) {
-            Map.Entry<String, Operation> running = this.pending.get(buyer);
-            Operation known = running != null && running.getKey().equals(requestId)
-                    ? running.getValue()
-                    : this.completed.get(new Key(buyer, requestId));
+        PendingPurchaseRegistry.Admission admission = this.registry.admit(buyer, requestId, productId);
 
-            if (known != null) {
+        return switch (admission) {
+            case PendingPurchaseRegistry.Existing existing -> existing.result();
+            case PendingPurchaseRegistry.Conflict conflict -> done(PurchaseResultCode.REQUEST_ID_CONFLICT);
+            case PendingPurchaseRegistry.Busy busy -> done(PurchaseResultCode.BUSY);
+            case PendingPurchaseRegistry.Started started -> {
+                // serviceの呼び出しと結果の通知は lock の外で行う
+                this.execute(started.key(), started.operation());
                 // 呼び出し側が保存した結果を書き換えられないよう、copyを返す
-                return known.productId().equals(productId)
-                        ? known.result().copy()
-                        : done(PurchaseResultCode.REQUEST_ID_CONFLICT);
+                yield started.operation().result().copy();
             }
-
-            if (running != null) {
-                return done(PurchaseResultCode.BUSY);
-            }
-
-            operation = new Operation(productId, new CompletableFuture<>());
-            this.pending.put(buyer, Map.entry(requestId, operation));
-        }
-
-        // serviceの呼び出しと結果の通知は lock の外で行う
-        this.execute(new Key(buyer, requestId), operation);
-        return operation.result().copy();
+        };
     }
 
-    private void execute(Key key, Operation operation) {
+    private void execute(PendingPurchaseRegistry.Key key, PendingPurchaseRegistry.Operation operation) {
         // serviceのfutureは変更せず、こちらのfutureへ写してtimeoutをかける
         CompletableFuture<PurchaseResultCode> outcome = new CompletableFuture<>();
         outcome.orTimeout(this.timeout.toMillis(), TimeUnit.MILLISECONDS)
@@ -128,7 +102,8 @@ public class PurchaseRequestController {
         }
     }
 
-    private void finish(Key key, Operation operation, PurchaseResultCode code, Throwable error) {
+    private void finish(PendingPurchaseRegistry.Key key, PendingPurchaseRegistry.Operation operation,
+            PurchaseResultCode code, Throwable error) {
         if (error != null) {
             LOGGER.error("Purchase service failed: requestId={}", key.requestId(), error);
         }
@@ -136,32 +111,7 @@ public class PurchaseRequestController {
         // 失敗も完了として残し、再送ではserviceを呼ばない
         PurchaseResultCode result = error != null || code == null ? PurchaseResultCode.UNKNOWN : code;
 
-        synchronized (this.lock) {
-            this.pending.remove(key.buyer());
-            this.completed.put(key, operation);
-            this.evict(key.buyer());
-        }
-
-        operation.result().complete(result);
-    }
-
-    /** 上限を超えた完了記録を古いものから消す。 */
-    private void evict(UUID buyer) {
-        long count = this.completed.keySet().stream().filter(key -> key.buyer().equals(buyer)).count();
-        Iterator<Key> oldest = this.completed.keySet().iterator();
-
-        while (count > MAX_COMPLETED_PER_PLAYER) {
-            if (oldest.next().buyer().equals(buyer)) {
-                oldest.remove();
-                count--;
-            }
-        }
-
-        Iterator<Key> all = this.completed.keySet().iterator();
-        while (this.completed.size() > MAX_COMPLETED_TOTAL) {
-            all.next();
-            all.remove();
-        }
+        this.registry.complete(key, operation, result);
     }
 
     private static CompletableFuture<PurchaseResultCode> done(PurchaseResultCode code) {
