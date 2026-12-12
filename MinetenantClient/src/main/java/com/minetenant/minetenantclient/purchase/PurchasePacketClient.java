@@ -9,8 +9,8 @@ import com.minetenant.minetenantclient.purchase.UnresolvedPurchaseStore.Unresolv
 
 /**
  * 購入確定をrequestId付きでServerへ送り、同じrequestIdの結果をcallbackへ返す。
- * requestIdは確定1回につき1つだけ作る。結果不明(UNKNOWN)や切断で結果が分からなくなった間は、同じrequestIdを
- * 保持して(保存先があれば保存して)、同じ商品の確定・再接続では同じrequestIdで確認し直す。新しい取引は作らない。
+ * requestIdは確定1回につき1つだけ作り、送る前に保存する(応答の前にClientが強制終了しても確認し直せるように)。
+ * 結果が確定するまでは同じrequestIdを保持して、同じ商品の確定・再接続では同じrequestIdで確認し直す。新しい取引は作らない。
  * Minecraftのクラスには依存しない(実際の送信は Transport が担当)。クライアントスレッドからだけ使う。
  */
 public class PurchasePacketClient {
@@ -70,7 +70,7 @@ public class PurchasePacketClient {
         }
 
         Unresolved operation = this.unresolved;
-        this.send(operation, code -> this.recoveryListener.accept(operation.productId(), code));
+        this.send(operation, true, code -> this.recoveryListener.accept(operation.productId(), code));
     }
 
     /**
@@ -90,7 +90,8 @@ public class PurchasePacketClient {
         }
 
         Unresolved operation;
-        if (this.unresolved != null && this.unresolved.productId().equals(productId)) {
+        boolean known = this.unresolved != null && this.unresolved.productId().equals(productId);
+        if (known) {
             operation = this.unresolved;
         } else {
             if (this.unresolved != null) {
@@ -99,22 +100,33 @@ public class PurchasePacketClient {
             operation = new Unresolved(UUID.randomUUID().toString(), productId, System.currentTimeMillis());
         }
 
-        if (!this.send(operation, onResult)) {
+        if (!this.send(operation, known, onResult)) {
             onResult.accept(PurchaseResultCode.UNKNOWN);
         }
 
         return true;
     }
 
-    private boolean send(Unresolved operation, Consumer<PurchaseResultCode> onResult) {
+    /**
+     * @param known 保存済み(結果不明)の操作を送り直す場合はtrue
+     */
+    private boolean send(Unresolved operation, boolean known, Consumer<PurchaseResultCode> onResult) {
         this.pending = new Pending(operation, onResult);
+
+        // 送る前に保存する。応答や切断処理の前にClientが終了しても、同じrequestIdで確認し直せる
+        if (!known) {
+            this.remember(operation);
+        }
 
         try {
             this.transport.send(operation.requestId(), operation.productId());
             return true;
         } catch (RuntimeException e) {
-            // 送れていないので、新しい操作なら結果不明にはしない
+            // 送れていないので、新しい操作は結果不明にしない。保存済みの操作は残す
             this.pending = null;
+            if (!known) {
+                this.forget();
+            }
             return false;
         }
     }

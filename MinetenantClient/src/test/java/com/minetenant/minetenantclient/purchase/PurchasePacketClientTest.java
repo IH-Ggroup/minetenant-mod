@@ -21,6 +21,9 @@ class PurchasePacketClientTest {
         final List<String> sent = new ArrayList<>();
         boolean sendable = true;
         boolean failing;
+        /** 送信の直前に呼ぶ。送る前の状態を確認するために使う。 */
+        Runnable beforeSend = () -> {
+        };
 
         @Override
         public boolean canSend() {
@@ -29,6 +32,7 @@ class PurchasePacketClientTest {
 
         @Override
         public void send(String requestId, String productId) {
+            this.beforeSend.run();
             if (this.failing) {
                 throw new IllegalStateException("boom");
             }
@@ -189,9 +193,12 @@ class PurchasePacketClientTest {
 
         joined.confirm("p2", results::add);
 
-        assertNotEquals(first, transport.sent.get(1));
-        assertTrue(store.data.isEmpty());
-        assertEquals(null, joined.unresolvedProductId());
+        String second = transport.sent.get(1);
+        assertNotEquals(first, second);
+        // 古い操作は消え、新しい操作だけが(送る前に)保存される
+        assertEquals(1, store.data.size());
+        assertEquals(second, store.data.get(SCOPE).requestId());
+        assertEquals("p2", joined.unresolvedProductId());
     }
 
     @Test
@@ -285,5 +292,53 @@ class PurchasePacketClientTest {
 
         assertEquals(List.of(PurchaseResultCode.UNKNOWN), results);
         assertEquals("saved-request", store.data.get(SCOPE).requestId());
+    }
+
+    @Test
+    void requestIdIsSavedBeforeItIsSent() {
+        join();
+        List<String> savedWhenSending = new ArrayList<>();
+        transport.beforeSend = () -> savedWhenSending.add(
+                store.data.containsKey(SCOPE) ? store.data.get(SCOPE).requestId() : "none");
+
+        joined.confirm("p1", results::add);
+
+        assertEquals(List.of(transport.sent.get(0)), savedWhenSending);
+    }
+
+    @Test
+    void crashBeforeTheResponseStillAllowsCheckingWithTheSameRequestId() {
+        join();
+        joined.confirm("p1", results::add);
+        String first = transport.sent.get(0);
+
+        // 切断処理もUNKNOWNの受信も動かないまま、Clientが強制終了した
+        PurchasePacketClient restarted = new PurchasePacketClient(transport, store);
+        restarted.onJoin(SCOPE);
+
+        assertEquals(List.of(first, first), transport.sent);
+    }
+
+    @Test
+    void failedSendRemovesTheRecordOfANewOperation() {
+        join();
+        transport.failing = true;
+
+        joined.confirm("p1", results::add);
+
+        assertEquals(List.of(PurchaseResultCode.UNKNOWN), results);
+        assertTrue(store.data.isEmpty());
+        assertEquals(null, joined.unresolvedProductId());
+    }
+
+    @Test
+    void failedRecoverySendKeepsTheSavedOperation() {
+        store.data.put(SCOPE, new UnresolvedPurchaseStore.Unresolved("saved-request", "p1", 1L));
+        transport.failing = true;
+
+        join();
+
+        assertEquals("saved-request", store.data.get(SCOPE).requestId());
+        assertEquals("p1", joined.unresolvedProductId());
     }
 }
