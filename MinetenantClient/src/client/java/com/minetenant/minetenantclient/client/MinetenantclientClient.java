@@ -47,6 +47,8 @@ public class MinetenantclientClient implements ClientModInitializer {
 
         // 商品詳細の実機確認用コマンド(GUIができたら削除する)
         ProductDetailDebugCommand.register();
+        // 購入: 結果不明のまま残っている操作を、接続したときに同じrequestIdで確認し直す
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> PurchasePackets.onJoin(client));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             ServerPingClient.reset();
             LinkPackets.CLIENT.reset();

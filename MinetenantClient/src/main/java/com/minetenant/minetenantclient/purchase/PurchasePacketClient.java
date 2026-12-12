@@ -1,13 +1,16 @@
 package com.minetenant.minetenantclient.purchase;
 
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import com.minetenant.minetenantclient.network.PurchaseResultCode;
+import com.minetenant.minetenantclient.purchase.UnresolvedPurchaseStore.Unresolved;
 
 /**
  * 購入確定をrequestId付きでServerへ送り、同じrequestIdの結果をcallbackへ返す。
- * requestIdは確定1回につき1つだけ作り、結果が返るか切断するまで保持する。時間切れや再送は行わない。
+ * requestIdは確定1回につき1つだけ作る。結果不明(UNKNOWN)や切断で結果が分からなくなった間は、同じrequestIdを
+ * 保持して(保存先があれば保存して)、同じ商品の確定・再接続では同じrequestIdで確認し直す。新しい取引は作らない。
  * Minecraftのクラスには依存しない(実際の送信は Transport が担当)。クライアントスレッドからだけ使う。
  */
 public class PurchasePacketClient {
@@ -21,18 +24,58 @@ public class PurchasePacketClient {
         void send(String requestId, String productId);
     }
 
-    private record Pending(String requestId, Consumer<PurchaseResultCode> onResult) {
+    private record Pending(Unresolved operation, Consumer<PurchaseResultCode> onResult) {
     }
 
     private final Transport transport;
+    private final UnresolvedPurchaseStore store;
     private Pending pending;
+    /** 結果が分かっていない操作。接続先Server・player UUIDごとに1件。 */
+    private Unresolved unresolved;
+    /** 保存先の区別。接続中だけ持つ。nullの間は保存しない。 */
+    private String scope;
+    private BiConsumer<String, PurchaseResultCode> recoveryListener = (productId, code) -> {
+    };
 
     public PurchasePacketClient(Transport transport) {
+        this(transport, UnresolvedPurchaseStore.NONE);
+    }
+
+    public PurchasePacketClient(Transport transport, UnresolvedPurchaseStore store) {
         this.transport = transport;
+        this.store = store;
+    }
+
+    /** 再接続時の確認し直しの結果を受け取る。引数は商品IDと結果。 */
+    public void setRecoveryListener(BiConsumer<String, PurchaseResultCode> listener) {
+        this.recoveryListener = listener;
+    }
+
+    /** 結果が分かっていない操作の商品ID。なければnull。 */
+    public String unresolvedProductId() {
+        return this.unresolved == null ? null : this.unresolved.productId();
+    }
+
+    /**
+     * 接続したときに呼ぶ。保存した結果不明の操作があれば、同じrequestIdで確認し直す。
+     *
+     * @param scope 接続先Serverとplayer UUIDから作った文字列
+     */
+    public void onJoin(String scope) {
+        this.scope = scope;
+        this.unresolved = this.store.load(scope).orElse(null);
+
+        if (this.unresolved == null || this.pending != null || !this.transport.canSend()) {
+            return;
+        }
+
+        Unresolved operation = this.unresolved;
+        this.send(operation, code -> this.recoveryListener.accept(operation.productId(), code));
     }
 
     /**
      * 購入を要求する。送れない場合は onResult に UNKNOWN を返す。
+     * 結果不明の操作と同じ商品なら、同じrequestIdで確認し直す。別の商品なら、古い操作は手放して新しいrequestIdを作る。
      *
      * @return 結果待ちの要求があり、今回の確定を無視した場合は false
      */
@@ -46,33 +89,78 @@ public class PurchasePacketClient {
             return true;
         }
 
-        Pending request = new Pending(UUID.randomUUID().toString(), onResult);
-        this.pending = request;
+        Unresolved operation;
+        if (this.unresolved != null && this.unresolved.productId().equals(productId)) {
+            operation = this.unresolved;
+        } else {
+            if (this.unresolved != null) {
+                this.forget();
+            }
+            operation = new Unresolved(UUID.randomUUID().toString(), productId, System.currentTimeMillis());
+        }
 
-        try {
-            this.transport.send(request.requestId(), productId);
-        } catch (RuntimeException e) {
-            this.pending = null;
+        if (!this.send(operation, onResult)) {
             onResult.accept(PurchaseResultCode.UNKNOWN);
         }
 
         return true;
     }
 
+    private boolean send(Unresolved operation, Consumer<PurchaseResultCode> onResult) {
+        this.pending = new Pending(operation, onResult);
+
+        try {
+            this.transport.send(operation.requestId(), operation.productId());
+            return true;
+        } catch (RuntimeException e) {
+            // 送れていないので、新しい操作なら結果不明にはしない
+            this.pending = null;
+            return false;
+        }
+    }
+
     /** Serverからの結果を受けたときに呼ぶ。待っていないrequestIdは無視する。 */
     public void onResponse(String requestId, PurchaseResultCode code) {
         Pending request = this.pending;
 
-        if (request == null || !request.requestId().equals(requestId)) {
+        if (request == null || !request.operation().requestId().equals(requestId)) {
             return;
         }
 
         this.pending = null;
+        if (code == PurchaseResultCode.UNKNOWN) {
+            this.remember(request.operation());
+        } else {
+            this.forget();
+        }
         request.onResult().accept(code);
     }
 
-    /** 切断時に、結果待ちの要求を結果なしで捨てる。 */
+    /** 切断時に呼ぶ。結果待ちだった要求は、処理されたか分からないので、同じrequestIdで確認し直せるよう残す。 */
     public void reset() {
-        this.pending = null;
+        if (this.pending != null) {
+            this.remember(this.pending.operation());
+            this.pending = null;
+        }
+
+        // 次の接続で、保存先から読み直す
+        if (this.scope != null) {
+            this.scope = null;
+            this.unresolved = null;
+        }
+    }
+
+    private void remember(Unresolved operation) {
+        this.unresolved = operation;
+        if (this.scope != null) {
+            this.store.save(this.scope, operation);
+        }
+    }
+
+    private void forget() {
+        this.unresolved = null;
+        if (this.scope != null) {
+            this.store.clear(this.scope);
+        }
     }
 }
