@@ -1,9 +1,11 @@
 package com.minetenant.minetenantserver.purchase;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -19,6 +21,7 @@ import com.minetenant.minetenantserver.network.PurchaseResultCode;
  * <li>確定した結果は、完了から保存期間を過ぎたら消す。</li>
  * <li>結果不明(UNKNOWN)の記録は、Honoの保持期間が決まるまで時間では消さない(件数の上限では消える)。</li>
  * <li>結果不明の記録は、同じrequestId・productIdの再要求に限り、1回だけ確認し直せる。</li>
+ * <li>未解決の操作(処理中と結果不明)は {@link PendingPurchaseStore} に保存する。再起動で失われた処理中の操作は、結果不明として読み込む。</li>
  * </ul>
  */
 class PendingPurchaseRegistry {
@@ -27,7 +30,8 @@ class PendingPurchaseRegistry {
     }
 
     /** rechecked: 結果不明のあとの確認し直しとして始めた操作。確認し直しは1回までなので、再度の確認し直しはしない。 */
-    record Operation(String productId, CompletableFuture<PurchaseResultCode> result, boolean rechecked) {
+    record Operation(String productId, CompletableFuture<PurchaseResultCode> result, boolean rechecked,
+            long createdAtMillis) {
     }
 
     private record Done(Operation operation, PurchaseResultCode code, long completedNanos) {
@@ -64,6 +68,7 @@ class PendingPurchaseRegistry {
     private final Map<UUID, Map.Entry<String, Operation>> pending = new HashMap<>();
     /** 完了した操作。完了した順に並ぶ。 */
     private final LinkedHashMap<Key, Done> completed = new LinkedHashMap<>();
+    private PendingPurchaseStore store = PendingPurchaseStore.NONE;
 
     PendingPurchaseRegistry(int maxCompletedPerPlayer, int maxCompletedTotal, Duration retention,
             LongSupplier nanoClock) {
@@ -71,6 +76,28 @@ class PendingPurchaseRegistry {
         this.maxCompletedTotal = maxCompletedTotal;
         this.retentionNanos = retention.toNanos();
         this.nanoClock = nanoClock;
+    }
+
+    /**
+     * 保存先をつなぎ、保存済みの未解決操作を結果不明として読み込む。起動時に、要求を受け付ける前に1回だけ呼ぶ。
+     * 保存はlockの中で行う。ファイルは小さく、上限が決まっているため。
+     */
+    void attach(PendingPurchaseStore store) {
+        List<PendingPurchaseStore.Entry> entries = store.load();
+        synchronized (this.lock) {
+            this.store = store;
+            long now = this.nanoClock.getAsLong();
+            for (PendingPurchaseStore.Entry entry : entries) {
+                Operation operation = new Operation(entry.productId(),
+                        CompletableFuture.completedFuture(PurchaseResultCode.UNKNOWN), entry.rechecked(),
+                        entry.createdAtMillis());
+                this.completed.put(new Key(entry.buyer(), entry.requestId()),
+                        new Done(operation, PurchaseResultCode.UNKNOWN, now));
+            }
+            for (PendingPurchaseStore.Entry entry : entries) {
+                this.evict(entry.buyer());
+            }
+        }
     }
 
     Admission admit(UUID buyer, String requestId, String productId) {
@@ -103,8 +130,11 @@ class PendingPurchaseRegistry {
             if (done != null) {
                 this.completed.remove(key);
             }
-            Operation operation = new Operation(productId, new CompletableFuture<>(), done != null);
+            // 確認し直しでも、作成時刻は最初の操作のままにする
+            long createdAt = done != null ? done.operation().createdAtMillis() : System.currentTimeMillis();
+            Operation operation = new Operation(productId, new CompletableFuture<>(), done != null, createdAt);
             this.pending.put(buyer, Map.entry(requestId, operation));
+            this.persist();
             return new Started(key, operation);
         }
     }
@@ -122,9 +152,27 @@ class PendingPurchaseRegistry {
             this.pending.remove(key.buyer());
             this.completed.put(key, new Done(operation, result, this.nanoClock.getAsLong()));
             this.evict(key.buyer());
+            this.persist();
         }
 
         operation.result().complete(result);
+    }
+
+    /** 未解決の操作(処理中と結果不明)を保存する。lockの中で呼ぶ。 */
+    private void persist() {
+        List<PendingPurchaseStore.Entry> entries = new ArrayList<>();
+        this.pending.forEach((buyer, running) -> entries.add(entryOf(buyer, running.getKey(), running.getValue())));
+        this.completed.forEach((key, done) -> {
+            if (done.code() == PurchaseResultCode.UNKNOWN) {
+                entries.add(entryOf(key.buyer(), key.requestId(), done.operation()));
+            }
+        });
+        this.store.save(entries);
+    }
+
+    private static PendingPurchaseStore.Entry entryOf(UUID buyer, String requestId, Operation operation) {
+        return new PendingPurchaseStore.Entry(buyer, requestId, operation.productId(), operation.rechecked(),
+                operation.createdAtMillis());
     }
 
     /** 保存期間を過ぎた、確定済みの記録を消す。結果不明の記録は残す。 */
