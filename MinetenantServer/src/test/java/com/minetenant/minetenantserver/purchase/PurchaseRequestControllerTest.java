@@ -149,7 +149,7 @@ class PurchaseRequestControllerTest {
     }
 
     @Test
-    void failureBecomesUnknownAndIsNotRetried() {
+    void failureBecomesUnknownAndIsRecheckedOnlyOnce() {
         List<Supplier<CompletableFuture<PurchaseResultCode>>> failures = List.of(
                 () -> CompletableFuture.failedFuture(new IllegalStateException("boom")),
                 () -> {
@@ -167,8 +167,14 @@ class PurchaseRequestControllerTest {
             String id = newId();
 
             assertEquals(PurchaseResultCode.UNKNOWN, await(target.process(BUYER, id, "p1")));
-            assertEquals(PurchaseResultCode.UNKNOWN, await(target.process(BUYER, id, "p1")));
             assertEquals(1, count.get());
+            // 結果不明は、同じ要求の再送で1回だけ確認し直す
+            assertEquals(PurchaseResultCode.UNKNOWN, await(target.process(BUYER, id, "p1")));
+            assertEquals(2, count.get());
+            // 2回目以降は保存した結果を返し、serviceを呼ばない
+            assertEquals(PurchaseResultCode.UNKNOWN, await(target.process(BUYER, id, "p1")));
+            assertEquals(PurchaseResultCode.UNKNOWN, await(target.process(BUYER, id, "p1")));
+            assertEquals(2, count.get());
         }
     }
 
@@ -180,15 +186,37 @@ class PurchaseRequestControllerTest {
     }
 
     @Test
-    void timeoutStaysUnknownEvenIfServiceSucceedsLater() {
+    void lateSuccessAfterTimeoutDoesNotChangeTheRecordUntilRechecked() {
         PurchaseRequestController quick = new PurchaseRequestController(service, Duration.ofMillis(50));
         String id = newId();
 
         assertEquals(PurchaseResultCode.UNKNOWN, await(quick.process(BUYER, id, "p1")));
         service.completeLast(PurchaseResultCode.ACCEPTED);
 
-        assertEquals(PurchaseResultCode.UNKNOWN, await(quick.process(BUYER, id, "p1")));
-        assertEquals(1, service.calls.size());
+        // 遅れて届いた成功は記録を変えない。再送は確認し直しになり、そのserviceの結果を返す
+        service.behavior = PurchaseRequestControllerTest::accepted;
+        assertEquals(PurchaseResultCode.ACCEPTED, await(quick.process(BUYER, id, "p1")));
+        assertEquals(2, service.calls.size());
+    }
+
+    @Test
+    void recheckAfterUnknownCallsTheServiceWithTheSameRequest() {
+        List<String> seen = new CopyOnWriteArrayList<>();
+        AtomicInteger count = new AtomicInteger();
+        PurchaseRequestController target = new PurchaseRequestController((buyer, requestId, productId) -> {
+            seen.add(buyer + "/" + requestId + "/" + productId);
+            return count.incrementAndGet() == 1
+                    ? CompletableFuture.completedFuture(PurchaseResultCode.UNKNOWN)
+                    : accepted();
+        });
+        String id = newId();
+
+        assertEquals(PurchaseResultCode.UNKNOWN, await(target.process(BUYER, id, "p1")));
+        assertEquals(PurchaseResultCode.ACCEPTED, await(target.process(BUYER, id, "p1")));
+        assertEquals(PurchaseResultCode.ACCEPTED, await(target.process(BUYER, id, "p1")));
+
+        assertEquals(2, count.get());
+        assertEquals(seen.get(0), seen.get(1));
     }
 
     @Test

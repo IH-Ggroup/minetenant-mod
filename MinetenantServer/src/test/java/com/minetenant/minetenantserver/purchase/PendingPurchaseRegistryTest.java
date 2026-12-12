@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
@@ -17,7 +19,11 @@ class PendingPurchaseRegistryTest {
     private static final String REQUEST_A = "11111111-1111-4111-8111-111111111111";
     private static final String REQUEST_B = "22222222-2222-4222-8222-222222222222";
 
-    private final PendingPurchaseRegistry registry = new PendingPurchaseRegistry(2, 3);
+    private static final Duration RETENTION = Duration.ofMinutes(10);
+
+    private long nowNanos;
+    private final PendingPurchaseRegistry registry =
+            new PendingPurchaseRegistry(2, 3, RETENTION, () -> this.nowNanos);
     private final UUID buyer = UUID.randomUUID();
 
     private PendingPurchaseRegistry.Started start(UUID player, String requestId, String productId) {
@@ -53,13 +59,13 @@ class PendingPurchaseRegistryTest {
     @Test
     void completionClearsPendingAndKeepsTheRecord() {
         PendingPurchaseRegistry.Started started = this.start(this.buyer, REQUEST_A, "p1");
-        this.registry.complete(started.key(), started.operation(), PurchaseResultCode.UNKNOWN);
+        this.registry.complete(started.key(), started.operation(), PurchaseResultCode.ACCEPTED);
 
         // 別の購入を始められ、元の記録は結果が返る
         this.start(this.buyer, REQUEST_B, "p2");
         PendingPurchaseRegistry.Existing existing = assertInstanceOf(PendingPurchaseRegistry.Existing.class,
                 this.registry.admit(this.buyer, REQUEST_A, "p1"));
-        assertEquals(PurchaseResultCode.UNKNOWN, existing.result().join());
+        assertEquals(PurchaseResultCode.ACCEPTED, existing.result().join());
     }
 
     @Test
@@ -103,5 +109,87 @@ class PendingPurchaseRegistryTest {
 
         assertInstanceOf(PendingPurchaseRegistry.Started.class, this.registry.admit(players[0], ids[0], "p1"));
         assertInstanceOf(PendingPurchaseRegistry.Existing.class, this.registry.admit(players[3], ids[3], "p1"));
+    }
+
+    private void completeAs(PendingPurchaseRegistry.Started started, PurchaseResultCode code) {
+        this.registry.complete(started.key(), started.operation(), code);
+    }
+
+    @Test
+    void confirmedRecordExpiresAfterRetention() {
+        PendingPurchaseRegistry.Started started = this.start(this.buyer, REQUEST_A, "p1");
+        this.completeAs(started, PurchaseResultCode.ACCEPTED);
+
+        this.nowNanos = RETENTION.toNanos() - 1;
+        assertInstanceOf(PendingPurchaseRegistry.Existing.class, this.registry.admit(this.buyer, REQUEST_A, "p1"));
+
+        this.nowNanos = RETENTION.toNanos();
+        PendingPurchaseRegistry.Started again = this.start(this.buyer, REQUEST_A, "p1");
+        assertFalse(again.operation().rechecked());
+    }
+
+    @Test
+    void unknownRecordIsKeptPastRetentionAndRechecked() {
+        this.completeAs(this.start(this.buyer, REQUEST_A, "p1"), PurchaseResultCode.UNKNOWN);
+
+        this.nowNanos = RETENTION.toNanos() * 3;
+        PendingPurchaseRegistry.Started recheck = this.start(this.buyer, REQUEST_A, "p1");
+
+        assertTrue(recheck.operation().rechecked());
+    }
+
+    @Test
+    void unknownIsRecheckedOnlyOnce() {
+        this.completeAs(this.start(this.buyer, REQUEST_A, "p1"), PurchaseResultCode.UNKNOWN);
+
+        PendingPurchaseRegistry.Started recheck = this.start(this.buyer, REQUEST_A, "p1");
+        assertTrue(recheck.operation().rechecked());
+        this.completeAs(recheck, PurchaseResultCode.UNKNOWN);
+
+        PendingPurchaseRegistry.Existing saved = assertInstanceOf(PendingPurchaseRegistry.Existing.class,
+                this.registry.admit(this.buyer, REQUEST_A, "p1"));
+        assertEquals(PurchaseResultCode.UNKNOWN, saved.result().join());
+    }
+
+    @Test
+    void recheckResolvesToTheConfirmedResult() {
+        this.completeAs(this.start(this.buyer, REQUEST_A, "p1"), PurchaseResultCode.UNKNOWN);
+
+        PendingPurchaseRegistry.Started recheck = this.start(this.buyer, REQUEST_A, "p1");
+        PendingPurchaseRegistry.Existing sharing = assertInstanceOf(PendingPurchaseRegistry.Existing.class,
+                this.registry.admit(this.buyer, REQUEST_A, "p1"));
+        assertFalse(sharing.result().isDone());
+
+        this.completeAs(recheck, PurchaseResultCode.ACCEPTED);
+        assertEquals(PurchaseResultCode.ACCEPTED, sharing.result().join());
+        assertEquals(PurchaseResultCode.ACCEPTED, ((PendingPurchaseRegistry.Existing) this.registry
+                .admit(this.buyer, REQUEST_A, "p1")).result().join());
+    }
+
+    @Test
+    void recheckForAnotherProductConflictsAndKeepsTheRecheck() {
+        this.completeAs(this.start(this.buyer, REQUEST_A, "p1"), PurchaseResultCode.UNKNOWN);
+
+        assertInstanceOf(PendingPurchaseRegistry.Conflict.class, this.registry.admit(this.buyer, REQUEST_A, "p2"));
+        assertTrue(this.start(this.buyer, REQUEST_A, "p1").operation().rechecked());
+    }
+
+    @Test
+    void recheckWaitsWhileAnotherPurchaseIsPending() {
+        this.completeAs(this.start(this.buyer, REQUEST_A, "p1"), PurchaseResultCode.UNKNOWN);
+        PendingPurchaseRegistry.Started other = this.start(this.buyer, REQUEST_B, "p2");
+
+        assertInstanceOf(PendingPurchaseRegistry.Busy.class, this.registry.admit(this.buyer, REQUEST_A, "p1"));
+
+        this.completeAs(other, PurchaseResultCode.ACCEPTED);
+        assertTrue(this.start(this.buyer, REQUEST_A, "p1").operation().rechecked());
+    }
+
+    @Test
+    void otherPlayersDoNotRecheckEachOthersRecords() {
+        this.completeAs(this.start(this.buyer, REQUEST_A, "p1"), PurchaseResultCode.UNKNOWN);
+
+        UUID other = UUID.randomUUID();
+        assertFalse(this.start(other, REQUEST_A, "p1").operation().rechecked());
     }
 }

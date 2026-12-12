@@ -15,6 +15,7 @@ import com.minetenant.minetenantserver.network.PurchaseResultCode;
 /**
  * 購入要求を検証して PurchaseService に渡し、同じ要求の再送で二重に呼ばないようにする。
  * Minecraftのクラスには依存しない。複数のthreadから呼んでよい。
+ * 結果不明(UNKNOWN)のあとは、同じrequestId・productIdの再要求に限り1回だけ確認し直す(2回目以降は保存した結果を返す)。
  * 記録はmemoryだけに持つため、Serverを再起動するか上限を超えると消える(最終的な二重購入の防止はHonoが担う)。
  */
 public class PurchaseRequestController {
@@ -27,6 +28,8 @@ public class PurchaseRequestController {
     private static final Duration HTTP_MARGIN = Duration.ofSeconds(5);
     public static final int MAX_COMPLETED_PER_PLAYER = 20;
     public static final int MAX_COMPLETED_TOTAL = 1000;
+    /** 確定した結果を残す期間。結果不明の記録は、Honoの保持期間が決まるまで時間では消さない。 */
+    public static final Duration COMPLETED_RETENTION = Duration.ofMinutes(10);
 
     /** 小文字のUUID v4。 */
     private static final Pattern REQUEST_ID_FORMAT =
@@ -36,7 +39,8 @@ public class PurchaseRequestController {
     private final Duration timeout;
 
     private final PendingPurchaseRegistry registry =
-            new PendingPurchaseRegistry(MAX_COMPLETED_PER_PLAYER, MAX_COMPLETED_TOTAL);
+            new PendingPurchaseRegistry(MAX_COMPLETED_PER_PLAYER, MAX_COMPLETED_TOTAL, COMPLETED_RETENTION,
+                    System::nanoTime);
 
     public PurchaseRequestController(PurchaseService service) {
         this(service, TIMEOUT);
@@ -108,7 +112,7 @@ public class PurchaseRequestController {
             LOGGER.error("Purchase service failed: requestId={}", key.requestId(), error);
         }
 
-        // 失敗も完了として残し、再送ではserviceを呼ばない
+        // 失敗も完了として残す。結果不明は1回だけ確認し直せる(registryが判断する)
         PurchaseResultCode result = error != null || code == null ? PurchaseResultCode.UNKNOWN : code;
 
         this.registry.complete(key, operation, result);
