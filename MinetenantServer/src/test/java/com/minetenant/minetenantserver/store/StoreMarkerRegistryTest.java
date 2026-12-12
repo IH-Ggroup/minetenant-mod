@@ -1,6 +1,7 @@
 package com.minetenant.minetenantserver.store;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -48,5 +49,14 @@ class StoreMarkerRegistryTest {
     @Test
     void 形式が不正なstoreIdは作れない() {
         assertThrows(IllegalArgumentException.class, () -> new StoreMarker("../a", SIGN, PLOT));
+    }
+
+    @Test
+    void 登録済みのstoreIdかどうかを確認できる() {
+        this.registry.register(new StoreMarker("store-a", SIGN, PLOT));
+
+        assertTrue(this.registry.isRegisteredStore("store-a"));
+        assertFalse(this.registry.isRegisteredStore("store-b"));
+        assertFalse(this.registry.isRegisteredStore(null));
     }
 }

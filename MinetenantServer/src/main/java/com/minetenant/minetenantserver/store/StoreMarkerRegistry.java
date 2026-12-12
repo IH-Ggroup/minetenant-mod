@@ -19,4 +19,9 @@ public class StoreMarkerRegistry {
     public Optional<StoreMarker> find(MarkerPosition position) {
         return Optional.ofNullable(this.markers.get(position));
     }
+
+    /** 登録済みのmarkerが指す店舗か。Clientが申告したstoreIdを、Serverの登録表で確認するために使う。 */
+    public boolean isRegisteredStore(String storeId) {
+        return storeId != null && this.markers.values().stream().anyMatch(marker -> storeId.equals(marker.storeId()));
+    }
 }
