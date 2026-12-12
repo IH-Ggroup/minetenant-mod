@@ -24,6 +24,7 @@ import com.minetenant.minetenantserver.catalog.ProductStatus;
 import com.minetenant.minetenantserver.catalog.ProductSummary;
 import com.minetenant.minetenantserver.config.HonoConfig;
 import com.minetenant.minetenantserver.config.HonoConfigLoader;
+import com.minetenant.minetenantserver.growth.HonoStoreGrowthService;
 import com.minetenant.minetenantserver.http.HonoApiClient;
 import com.minetenant.minetenantserver.link.HonoLinkService;
 import com.minetenant.minetenantserver.network.CatalogPacketHandler;
@@ -40,6 +41,9 @@ import com.minetenant.minetenantserver.network.ProductDetailResponse;
 import com.minetenant.minetenantserver.network.PurchaseAccepted;
 import com.minetenant.minetenantserver.network.PurchasePacketHandler;
 import com.minetenant.minetenantserver.network.PurchaseRequest;
+import com.minetenant.minetenantserver.network.StoreGrowthPacketHandler;
+import com.minetenant.minetenantserver.network.StoreGrowthRequest;
+import com.minetenant.minetenantserver.network.StoreGrowthResponse;
 import com.minetenant.minetenantserver.purchase.FixturePurchaseService;
 import com.minetenant.minetenantserver.store.MarkerPosition;
 import com.minetenant.minetenantserver.store.StoreInteractionHandler;
@@ -139,6 +143,12 @@ public class Minetenantserver implements ModInitializer {
                     new MarkerPosition(overworld, 0, -60, 0),
                     new StorePlot(overworld, -8, -64, -8, 8, -50, 8)));
         }
+        // 店舗の成長値の受信と結果の返信。Honoから毎回最新を取得する(公開GETなのでServer認証は不要)。
+        // 要求できるのはmarkerが登録済みの店舗だけ。表示(GUI)への接続は別Issue
+        PayloadTypeRegistry.playC2S().register(StoreGrowthRequest.ID, StoreGrowthRequest.CODEC);
+        PayloadTypeRegistry.playS2C().register(StoreGrowthResponse.ID, StoreGrowthResponse.CODEC);
+        StoreGrowthPacketHandler.register(new HonoStoreGrowthService(apiClient), storeMarkers::isRegisteredStore);
+
         // 今はlogに出すだけ(商品一覧を開くのは別Issue)
         StoreInteractionListener.register(new StoreInteractionHandler(storeMarkers),
                 (player, result) -> LOGGER.info("Store marker used: player={}, storeId={}",
