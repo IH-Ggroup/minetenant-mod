@@ -16,8 +16,9 @@ import com.minetenant.minetenantserver.network.PurchaseResultCode;
  * 重複の判定と上限の管理だけを行い、serviceの呼び出しは行わない。複数のthreadから呼んでよい。
  * 記録はmemoryだけに持つ。
  * <ul>
- * <li>確定した結果は、完了から保存期間を過ぎたら消す。</li>
- * <li>結果不明(UNKNOWN)の記録は、Honoの保持期間が決まるまで時間では消さない(件数の上限では消える)。</li>
+ * <li>確定した結果は、完了から保存期間を過ぎるか、件数の上限を超えたら古いものから消す。</li>
+ * <li>結果不明(UNKNOWN)の記録は、Honoの保持期間が決まるまで消さない(時間でも件数でも)。消すと同じrequestIdが新規扱いになり、
+ * 確認し直しの回数が戻って、Honoの保持期間が切れたあとに二重購入になりうるため。上限に達したら、新しい購入を受け付けない。</li>
  * <li>結果不明の記録は、同じrequestId・productIdの再要求に限り、1回だけ確認し直せる。</li>
  * </ul>
  */
@@ -34,7 +35,7 @@ class PendingPurchaseRegistry {
     }
 
     /** {@link #admit} の結果。 */
-    sealed interface Admission permits Existing, Conflict, Busy, Started {
+    sealed interface Admission permits Existing, Conflict, Busy, Rejected, Started {
     }
 
     /** 既知の操作。resultは保存した結果のcopyで、呼び出し側が変えても記録は変わらない。 */
@@ -49,12 +50,18 @@ class PendingPurchaseRegistry {
     record Busy() implements Admission {
     }
 
+    /** 結果不明の操作が上限まで溜まっていて、新しい購入を受け付けない。既にある操作の確認し直しは受け付ける。 */
+    record Rejected() implements Admission {
+    }
+
     /** 新しい操作を処理中として登録した。呼び出し側がserviceを呼び、{@link #complete} で完了させる。 */
     record Started(Key key, Operation operation) implements Admission {
     }
 
-    private final int maxCompletedPerPlayer;
-    private final int maxCompletedTotal;
+    private final int maxConfirmedPerPlayer;
+    private final int maxConfirmedTotal;
+    private final int maxUnresolvedPerPlayer;
+    private final int maxUnresolvedTotal;
     private final long retentionNanos;
     private final LongSupplier nanoClock;
 
@@ -65,10 +72,18 @@ class PendingPurchaseRegistry {
     /** 完了した操作。完了した順に並ぶ。 */
     private final LinkedHashMap<Key, Done> completed = new LinkedHashMap<>();
 
-    PendingPurchaseRegistry(int maxCompletedPerPlayer, int maxCompletedTotal, Duration retention,
-            LongSupplier nanoClock) {
-        this.maxCompletedPerPlayer = maxCompletedPerPlayer;
-        this.maxCompletedTotal = maxCompletedTotal;
+    /**
+     * @param maxConfirmedPerPlayer  確定済みの記録を残す件数(playerごと)。超えたら古いものから消す
+     * @param maxConfirmedTotal      確定済みの記録を残す件数(全体)
+     * @param maxUnresolvedPerPlayer 結果不明・処理中の操作の件数(playerごと)。達したら新しい購入を受け付けない
+     * @param maxUnresolvedTotal     結果不明・処理中の操作の件数(全体)
+     */
+    PendingPurchaseRegistry(int maxConfirmedPerPlayer, int maxConfirmedTotal, int maxUnresolvedPerPlayer,
+            int maxUnresolvedTotal, Duration retention, LongSupplier nanoClock) {
+        this.maxConfirmedPerPlayer = maxConfirmedPerPlayer;
+        this.maxConfirmedTotal = maxConfirmedTotal;
+        this.maxUnresolvedPerPlayer = maxUnresolvedPerPlayer;
+        this.maxUnresolvedTotal = maxUnresolvedTotal;
         this.retentionNanos = retention.toNanos();
         this.nanoClock = nanoClock;
     }
@@ -100,6 +115,11 @@ class PendingPurchaseRegistry {
                 return new Busy();
             }
 
+            // 既にある結果不明の操作の確認し直しは、枠を増やさないので上限に関係なく受け付ける
+            if (done == null && this.tooManyUnresolved(buyer)) {
+                return new Rejected();
+            }
+
             if (done != null) {
                 this.completed.remove(key);
             }
@@ -107,6 +127,21 @@ class PendingPurchaseRegistry {
             this.pending.put(buyer, Map.entry(requestId, operation));
             return new Started(key, operation);
         }
+    }
+
+    /** 結果不明と処理中の操作が、playerごと・全体の上限に達しているか。lockの中で呼ぶ。 */
+    private boolean tooManyUnresolved(UUID buyer) {
+        long perPlayer = this.pending.containsKey(buyer) ? 1 : 0;
+        long total = this.pending.size();
+        for (Map.Entry<Key, Done> entry : this.completed.entrySet()) {
+            if (entry.getValue().code() == PurchaseResultCode.UNKNOWN) {
+                total++;
+                if (entry.getKey().buyer().equals(buyer)) {
+                    perPlayer++;
+                }
+            }
+        }
+        return perPlayer >= this.maxUnresolvedPerPlayer || total >= this.maxUnresolvedTotal;
     }
 
     private Admission share(Operation operation, String productId) {
@@ -134,22 +169,34 @@ class PendingPurchaseRegistry {
                 && now - done.completedNanos() >= this.retentionNanos);
     }
 
-    /** 上限を超えた完了記録を古いものから消す。 */
+    /** 上限を超えた確定済みの記録を古いものから消す。結果不明の記録は消さない。 */
     private void evict(UUID buyer) {
-        long count = this.completed.keySet().stream().filter(key -> key.buyer().equals(buyer)).count();
-        Iterator<Key> oldest = this.completed.keySet().iterator();
+        long perPlayer = this.completed.entrySet().stream()
+                .filter(entry -> isConfirmed(entry.getValue()) && entry.getKey().buyer().equals(buyer)).count();
+        long total = this.completed.values().stream().filter(PendingPurchaseRegistry::isConfirmed).count();
 
-        while (count > this.maxCompletedPerPlayer) {
-            if (oldest.next().buyer().equals(buyer)) {
-                oldest.remove();
-                count--;
+        Iterator<Map.Entry<Key, Done>> oldest = this.completed.entrySet().iterator();
+        while (oldest.hasNext() && (perPlayer > this.maxConfirmedPerPlayer || total > this.maxConfirmedTotal)) {
+            Map.Entry<Key, Done> entry = oldest.next();
+            if (!isConfirmed(entry.getValue())) {
+                continue;
+            }
+
+            boolean samePlayer = entry.getKey().buyer().equals(buyer);
+            // playerごとの上限を超えている間は、そのplayerの古い記録だけを消す
+            if (perPlayer > this.maxConfirmedPerPlayer && !samePlayer && total <= this.maxConfirmedTotal) {
+                continue;
+            }
+
+            oldest.remove();
+            total--;
+            if (samePlayer) {
+                perPlayer--;
             }
         }
+    }
 
-        Iterator<Key> all = this.completed.keySet().iterator();
-        while (this.completed.size() > this.maxCompletedTotal) {
-            all.next();
-            all.remove();
-        }
+    private static boolean isConfirmed(Done done) {
+        return done.code() != PurchaseResultCode.UNKNOWN;
     }
 }

@@ -23,7 +23,7 @@ class PendingPurchaseRegistryTest {
 
     private long nowNanos;
     private final PendingPurchaseRegistry registry =
-            new PendingPurchaseRegistry(2, 3, RETENTION, () -> this.nowNanos);
+            new PendingPurchaseRegistry(2, 3, 2, 3, RETENTION, () -> this.nowNanos);
     private final UUID buyer = UUID.randomUUID();
 
     private PendingPurchaseRegistry.Started start(UUID player, String requestId, String productId) {
@@ -191,5 +191,60 @@ class PendingPurchaseRegistryTest {
 
         UUID other = UUID.randomUUID();
         assertFalse(this.start(other, REQUEST_A, "p1").operation().rechecked());
+    }
+
+    @Test
+    void unresolvedRecordIsNeverEvictedByTheConfirmedLimits() {
+        this.completeAs(this.start(this.buyer, REQUEST_A, "p1"), PurchaseResultCode.UNKNOWN);
+        PendingPurchaseRegistry.Started recheck = this.start(this.buyer, REQUEST_A, "p1");
+        this.completeAs(recheck, PurchaseResultCode.UNKNOWN);
+
+        // 確定済みの記録が上限(プレイヤーごと2件・全体3件)を何度超えても、結果不明の記録は残る
+        String[] ids = {"cccccccc-cccc-4ccc-8ccc-ccccccccccc1", "cccccccc-cccc-4ccc-8ccc-ccccccccccc2",
+                "cccccccc-cccc-4ccc-8ccc-ccccccccccc3", "cccccccc-cccc-4ccc-8ccc-ccccccccccc4"};
+        for (String id : ids) {
+            this.completeAs(this.start(this.buyer, id, "p1"), PurchaseResultCode.ACCEPTED);
+        }
+
+        // 同じrequestIdは新規扱いにならず、確認し直しの回数も戻らない
+        PendingPurchaseRegistry.Existing saved = assertInstanceOf(PendingPurchaseRegistry.Existing.class,
+                this.registry.admit(this.buyer, REQUEST_A, "p1"));
+        assertEquals(PurchaseResultCode.UNKNOWN, saved.result().join());
+    }
+
+    @Test
+    void newPurchaseIsRejectedWhenThePlayerHasTooManyUnresolved() {
+        this.completeAs(this.start(this.buyer, REQUEST_A, "p1"), PurchaseResultCode.UNKNOWN);
+        this.completeAs(this.start(this.buyer, REQUEST_B, "p2"), PurchaseResultCode.UNKNOWN);
+        String third = "dddddddd-dddd-4ddd-8ddd-ddddddddddd1";
+
+        assertInstanceOf(PendingPurchaseRegistry.Rejected.class, this.registry.admit(this.buyer, third, "p3"));
+
+        // 既にある結果不明の確認し直しは、上限に達していても受け付ける
+        PendingPurchaseRegistry.Started recheck = this.start(this.buyer, REQUEST_A, "p1");
+        assertTrue(recheck.operation().rechecked());
+        // 確定して枠が空けば、新しい購入を受け付ける
+        this.completeAs(recheck, PurchaseResultCode.ACCEPTED);
+        this.start(this.buyer, third, "p3");
+    }
+
+    @Test
+    void newPurchaseIsRejectedWhenTheServerHasTooManyUnresolved() {
+        for (int i = 0; i < 3; i++) {
+            this.completeAs(this.start(UUID.randomUUID(), REQUEST_A, "p1"), PurchaseResultCode.UNKNOWN);
+        }
+
+        assertInstanceOf(PendingPurchaseRegistry.Rejected.class,
+                this.registry.admit(UUID.randomUUID(), REQUEST_B, "p2"));
+    }
+
+    @Test
+    void pendingOperationCountsAsUnresolved() {
+        this.completeAs(this.start(this.buyer, REQUEST_A, "p1"), PurchaseResultCode.UNKNOWN);
+        this.start(this.buyer, REQUEST_B, "p2");
+
+        // 処理中の別の購入があるときの上限判定は、Busyより先に行わない(従来どおりBusy)
+        assertInstanceOf(PendingPurchaseRegistry.Busy.class,
+                this.registry.admit(this.buyer, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1", "p3"));
     }
 }

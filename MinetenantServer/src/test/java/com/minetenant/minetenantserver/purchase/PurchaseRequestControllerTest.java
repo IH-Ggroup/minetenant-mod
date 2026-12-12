@@ -305,4 +305,25 @@ class PurchaseRequestControllerTest {
             threads.shutdownNow();
         }
     }
+
+    @Test
+    void newPurchaseIsRefusedWhileTooManyAreUnresolvedAndNothingIsSent() {
+        AtomicInteger count = new AtomicInteger();
+        PurchaseRequestController target = new PurchaseRequestController((buyer, requestId, productId) -> {
+            count.incrementAndGet();
+            return CompletableFuture.completedFuture(PurchaseResultCode.UNKNOWN);
+        });
+        List<String> ids = new ArrayList<>();
+
+        for (int i = 0; i < PurchaseRequestController.MAX_UNRESOLVED_PER_PLAYER; i++) {
+            String id = newId();
+            ids.add(id);
+            assertEquals(PurchaseResultCode.UNKNOWN, await(target.process(BUYER, id, "p1")));
+        }
+
+        assertEquals(PurchaseResultCode.UNAVAILABLE, await(target.process(BUYER, newId(), "p1")));
+        assertEquals(PurchaseResultCode.UNAVAILABLE, await(target.process(BUYER, newId(), "p2")));
+        assertEquals(PurchaseResultCode.UNKNOWN, await(target.process(BUYER, ids.get(0), "p1")));
+        assertEquals(PurchaseRequestController.MAX_UNRESOLVED_PER_PLAYER + 1, count.get());
+    }
 }
