@@ -5,6 +5,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.util.WorldSavePath;
 
 import java.util.List;
 import java.util.Map;
@@ -135,7 +136,11 @@ public class Minetenantserver implements ModInitializer {
         PayloadTypeRegistry.playS2C().register(PurchaseAccepted.ID, PurchaseAccepted.CODEC);
         RetryingPurchase purchase = RetryingPurchase.create(apiClient, config.readTimeout());
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> purchase.close());
-        PurchasePacketHandler.register(purchase.service(), purchase.controllerTimeout());
+        // 結果不明の購入操作は、world saveに保存して再起動後も同じrequestIdで確認し直せるようにする
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> purchase.controller().attachStorage(
+                server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve("minetenant")
+                        .resolve("pending-purchases.json")));
+        PurchasePacketHandler.register(purchase.controller());
 
         // 店舗markerの右クリック。markerの座標が決まる(#52)までは、開発環境だけtest用の1件を登録する
         StoreMarkerRegistry storeMarkers = new StoreMarkerRegistry();

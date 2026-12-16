@@ -6,16 +6,14 @@ import java.util.concurrent.ScheduledExecutorService;
 
 import com.minetenant.minetenantserver.http.HonoApiClient;
 
-/** Honoの購入に、結果不明時の再確認(GET照会→POST再送)を組み合わせる。 */
+/** Honoの購入に、結果不明時の再確認(GET照会→POST再送)と、未解決操作の保存を組み合わせる。 */
 public final class RetryingPurchase {
 
-    private final PurchaseService service;
-    private final Duration controllerTimeout;
+    private final PurchaseRequestController controller;
     private final ScheduledExecutorService executor;
 
-    private RetryingPurchase(PurchaseService service, Duration controllerTimeout, ScheduledExecutorService executor) {
-        this.service = service;
-        this.controllerTimeout = controllerTimeout;
+    private RetryingPurchase(PurchaseRequestController controller, ScheduledExecutorService executor) {
+        this.controller = controller;
         this.executor = executor;
     }
 
@@ -32,16 +30,12 @@ public final class RetryingPurchase {
         // 再確認を含めた全体より長く待つ。先に打ち切ると、通信中なのに「処理中」の記録が消える
         Duration timeout = PurchaseRequestController.timeoutFor(
                 httpReadTimeout.plus(policy.totalBudget()).plus(httpReadTimeout));
-        return new RetryingPurchase(service, timeout, executor);
+        return new RetryingPurchase(new PurchaseRequestController(service, timeout), executor);
     }
 
-    public PurchaseService service() {
-        return this.service;
-    }
-
-    /** PurchasePacketHandler に渡すtimeout。 */
-    public Duration controllerTimeout() {
-        return this.controllerTimeout;
+    /** PurchasePacketHandler に渡す、購入要求の受付。 */
+    public PurchaseRequestController controller() {
+        return this.controller;
     }
 
     public void close() {

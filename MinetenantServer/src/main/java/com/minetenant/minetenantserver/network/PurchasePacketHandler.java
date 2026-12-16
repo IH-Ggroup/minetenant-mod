@@ -24,7 +24,10 @@ public final class PurchasePacketHandler {
 
     /** timeout: serviceの完了を待つ上限。HTTPのread-timeoutより長くすること(PurchaseRequestController#timeoutFor)。 */
     public static void register(PurchaseService service, Duration timeout) {
-        PurchaseRequestController controller = new PurchaseRequestController(service, timeout);
+        register(new PurchaseRequestController(service, timeout));
+    }
+
+    public static void register(PurchaseRequestController controller) {
 
         ServerPlayNetworking.registerGlobalReceiver(PurchaseRequest.ID, (payload, context) -> {
             ServerPlayerEntity player = context.player();
