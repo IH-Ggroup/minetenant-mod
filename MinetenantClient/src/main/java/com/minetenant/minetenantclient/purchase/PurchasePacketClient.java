@@ -3,6 +3,7 @@ package com.minetenant.minetenantclient.purchase;
 import java.util.UUID;
 import java.util.function.Consumer;
 
+import com.minetenant.minetenantclient.network.PurchaseResult;
 import com.minetenant.minetenantclient.network.PurchaseResultCode;
 
 /**
@@ -21,7 +22,7 @@ public class PurchasePacketClient {
         void send(String requestId, String productId);
     }
 
-    private record Pending(String requestId, Consumer<PurchaseResultCode> onResult) {
+    private record Pending(String requestId, Consumer<PurchaseResult> onResult) {
     }
 
     private final Transport transport;
@@ -36,13 +37,14 @@ public class PurchasePacketClient {
      *
      * @return 結果待ちの要求があり、今回の確定を無視した場合は false
      */
-    public boolean confirm(String productId, Consumer<PurchaseResultCode> onResult) {
+    public boolean confirm(String productId, Consumer<PurchaseResult> onResult) {
         if (this.pending != null) {
             return false;
         }
 
+        // 何も送っていないので、結果不明ではなく通信失敗にする
         if (!this.transport.canSend()) {
-            onResult.accept(PurchaseResultCode.UNKNOWN);
+            onResult.accept(PurchaseResult.of(PurchaseResultCode.UNAVAILABLE));
             return true;
         }
 
@@ -53,14 +55,14 @@ public class PurchasePacketClient {
             this.transport.send(request.requestId(), productId);
         } catch (RuntimeException e) {
             this.pending = null;
-            onResult.accept(PurchaseResultCode.UNKNOWN);
+            onResult.accept(PurchaseResult.of(PurchaseResultCode.UNKNOWN));
         }
 
         return true;
     }
 
     /** Serverからの結果を受けたときに呼ぶ。待っていないrequestIdは無視する。 */
-    public void onResponse(String requestId, PurchaseResultCode code) {
+    public void onResponse(String requestId, PurchaseResult result) {
         Pending request = this.pending;
 
         if (request == null || !request.requestId().equals(requestId)) {
@@ -68,7 +70,7 @@ public class PurchasePacketClient {
         }
 
         this.pending = null;
-        request.onResult().accept(code);
+        request.onResult().accept(result);
     }
 
     /** 切断時に、結果待ちの要求を結果なしで捨てる。 */

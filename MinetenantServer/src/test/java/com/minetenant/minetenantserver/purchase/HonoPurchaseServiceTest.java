@@ -79,7 +79,7 @@ class HonoPurchaseServiceTest {
     }
 
     private PurchaseResultCode purchase() {
-        return service.purchase(BUYER, REQUEST_ID, PRODUCT_ID).join();
+        return service.purchase(BUYER, REQUEST_ID, PRODUCT_ID).join().code();
     }
 
     private static String error(String code) {
@@ -104,6 +104,13 @@ class HonoPurchaseServiceTest {
         respond(200, PURCHASE_JSON.formatted(REQUEST_ID, PRODUCT_ID));
 
         assertEquals(PurchaseResultCode.ACCEPTED, purchase());
+    }
+
+    @Test
+    void successCarriesTransactionId() {
+        respond(200, PURCHASE_JSON.formatted(REQUEST_ID, PRODUCT_ID));
+
+        assertEquals("transaction-1", service.purchase(BUYER, REQUEST_ID, PRODUCT_ID).join().transactionId());
     }
 
     @Test
@@ -210,8 +217,8 @@ class HonoPurchaseServiceTest {
         respond(201, PURCHASE_JSON.formatted(REQUEST_ID, PRODUCT_ID));
 
         assertEquals(PurchaseResultCode.INVALID_REQUEST,
-                service.purchase(BUYER, REQUEST_ID, "bad id/../").join());
-        assertEquals(PurchaseResultCode.INVALID_REQUEST, service.purchase(null, REQUEST_ID, PRODUCT_ID).join());
+                service.purchase(BUYER, REQUEST_ID, "bad id/../").join().code());
+        assertEquals(PurchaseResultCode.INVALID_REQUEST, service.purchase(null, REQUEST_ID, PRODUCT_ID).join().code());
         assertTrue(received.isEmpty());
     }
 
