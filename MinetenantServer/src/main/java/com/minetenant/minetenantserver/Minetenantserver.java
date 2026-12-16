@@ -44,8 +44,7 @@ import com.minetenant.minetenantserver.network.PurchaseRequest;
 import com.minetenant.minetenantserver.network.StoreGrowthPacketHandler;
 import com.minetenant.minetenantserver.network.StoreGrowthRequest;
 import com.minetenant.minetenantserver.network.StoreGrowthResponse;
-import com.minetenant.minetenantserver.purchase.HonoPurchaseService;
-import com.minetenant.minetenantserver.purchase.PurchaseRequestController;
+import com.minetenant.minetenantserver.purchase.RetryingPurchase;
 import com.minetenant.minetenantserver.store.MarkerPosition;
 import com.minetenant.minetenantserver.store.StoreInteractionHandler;
 import com.minetenant.minetenantserver.store.StoreInteractionListener;
@@ -134,8 +133,9 @@ public class Minetenantserver implements ModInitializer {
         // 購入要求の受信と結果の返信。Honoの購入APIで確定する
         PayloadTypeRegistry.playC2S().register(PurchaseRequest.ID, PurchaseRequest.CODEC);
         PayloadTypeRegistry.playS2C().register(PurchaseAccepted.ID, PurchaseAccepted.CODEC);
-        PurchasePacketHandler.register(new HonoPurchaseService(apiClient),
-                PurchaseRequestController.timeoutFor(config.readTimeout()));
+        RetryingPurchase purchase = RetryingPurchase.create(apiClient, config.readTimeout());
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> purchase.close());
+        PurchasePacketHandler.register(purchase.service(), purchase.controllerTimeout());
 
         // 店舗markerの右クリック。markerの座標が決まる(#52)までは、開発環境だけtest用の1件を登録する
         StoreMarkerRegistry storeMarkers = new StoreMarkerRegistry();
