@@ -11,10 +11,20 @@ import java.util.concurrent.TimeUnit;
  */
 public final class ExecutorPollScheduler implements PollScheduler {
 
+    private final String threadName;
+
+    public ExecutorPollScheduler() {
+        this("minetenant-product-poll");
+    }
+
+    public ExecutorPollScheduler(String threadName) {
+        this.threadName = threadName;
+    }
+
     @Override
     public Runnable scheduleAtFixedRate(Runnable task, Duration period) {
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(runnable -> {
-            Thread thread = new Thread(runnable, "minetenant-product-poll");
+            Thread thread = new Thread(runnable, threadName);
             thread.setDaemon(true);
             return thread;
         });

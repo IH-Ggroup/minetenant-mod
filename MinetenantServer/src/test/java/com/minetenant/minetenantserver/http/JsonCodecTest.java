@@ -3,6 +3,7 @@ package com.minetenant.minetenantserver.http;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 
@@ -75,5 +76,24 @@ class JsonCodecTest {
     void エラーメッセージに本文を含めない() {
         String message = errorOf(JsonCodec.decode("{secret-body", Item.class)).message();
         assertFalse(message.contains("secret-body"));
+    }
+
+    @Test
+    void nullable_dataがnullなら空() {
+        ApiResult<Optional<Item>> r = JsonCodec.decodeNullable("{\"data\":null}", Item.class);
+        assertEquals(Optional.empty(), assertInstanceOf(ApiResult.Success.class, r).data());
+    }
+
+    @Test
+    void nullable_dataがあれば値() {
+        ApiResult<Optional<Item>> r = JsonCodec.decodeNullable("{\"data\":{\"id\":\"a\",\"price\":3}}", Item.class);
+        assertEquals(Optional.of(new Item("a", 3)), assertInstanceOf(ApiResult.Success.class, r).data());
+    }
+
+    @Test
+    void nullable_dataキーがなければ不正() {
+        for (String body : new String[] { "{}", "[]", "x", "" }) {
+            assertEquals(ApiError.Kind.INVALID_JSON, errorOf(JsonCodec.decodeNullable(body, Item.class)).kind(), body);
+        }
     }
 }
