@@ -1,5 +1,7 @@
 package com.minetenant.minetenantserver.network;
 
+import java.time.Duration;
+
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.network.ServerPlayerEntity;
 
@@ -20,8 +22,9 @@ public final class PurchasePacketHandler {
     private PurchasePacketHandler() {
     }
 
-    public static void register(PurchaseService service) {
-        PurchaseRequestController controller = new PurchaseRequestController(service);
+    /** timeout: serviceの完了を待つ上限。HTTPのread-timeoutより長くすること(PurchaseRequestController#timeoutFor)。 */
+    public static void register(PurchaseService service, Duration timeout) {
+        PurchaseRequestController controller = new PurchaseRequestController(service, timeout);
 
         ServerPlayNetworking.registerGlobalReceiver(PurchaseRequest.ID, (payload, context) -> {
             ServerPlayerEntity player = context.player();
