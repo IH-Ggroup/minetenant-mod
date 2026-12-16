@@ -8,6 +8,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterEach;
@@ -177,5 +178,46 @@ class HonoApiClientPostTest {
         String text = post("/err").toString();
         assertFalse(text.contains(TOKEN));
         assertFalse(text.contains("secret-body"));
+    }
+
+    private PostOutcome<Optional<Item>> postNullable(String path) {
+        return client.postNullable(path, "req-1", Item.class).join();
+    }
+
+    @Test
+    void postNullableはbodyなしで送りdata_nullを成功にする() {
+        AtomicReference<String> method = new AtomicReference<>();
+        AtomicReference<String> requestId = new AtomicReference<>();
+        AtomicReference<Integer> length = new AtomicReference<>();
+        server.createContext("/claim", ex -> {
+            method.set(ex.getRequestMethod());
+            requestId.set(ex.getRequestHeaders().getFirst("X-Request-Id"));
+            length.set(ex.getRequestBody().readAllBytes().length);
+            byte[] bytes = "{\"data\":null}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, bytes.length);
+            ex.getResponseBody().write(bytes);
+            ex.close();
+        });
+        newClient(TOKEN, Duration.ofSeconds(2));
+
+        var success = assertInstanceOf(PostOutcome.Success.class, postNullable("/claim"));
+
+        assertEquals(Optional.empty(), success.data());
+        assertEquals("POST", method.get());
+        assertEquals("req-1", requestId.get());
+        assertEquals(0, length.get());
+    }
+
+    @Test
+    void postNullableの失敗は区別する() {
+        respond("/n401", 401, "{\"code\":\"FABRIC_AUTHENTICATION_FAILED\"}");
+        respond("/n500", 500, "");
+        respond("/nbad", 200, "{}");
+        newClient(TOKEN, Duration.ofSeconds(2));
+
+        assertEquals(401, assertInstanceOf(PostOutcome.BusinessError.class, postNullable("/n401")).status());
+        assertInstanceOf(PostOutcome.Unknown.class, postNullable("/n500"));
+        assertEquals(ApiError.Kind.INVALID_JSON,
+                assertInstanceOf(PostOutcome.Unknown.class, postNullable("/nbad")).reason());
     }
 }

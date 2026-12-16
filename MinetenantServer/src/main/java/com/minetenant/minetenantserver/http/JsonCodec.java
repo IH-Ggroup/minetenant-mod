@@ -1,6 +1,7 @@
 package com.minetenant.minetenantserver.http;
 
 import java.lang.reflect.Type;
+import java.util.Optional;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
@@ -37,6 +38,26 @@ public final class JsonCodec {
             // JSONの構文エラーに加え、recordのコンストラクタ検証などDTO変換中の例外もまとめて扱う
             return invalid();
         }
+    }
+
+    /** `data: null` を「値なし」として成功にする版。`data` キーがない場合は不正とする。 */
+    public static <T> ApiResult<Optional<T>> decodeNullable(String body, Type type) {
+        try {
+            JsonElement root = JsonParser.parseString(body);
+            if (root.isJsonObject()) {
+                JsonElement data = root.getAsJsonObject().get("data");
+                if (data != null && data.isJsonNull()) {
+                    return new ApiResult.Success<>(Optional.empty());
+                }
+            }
+        } catch (RuntimeException e) {
+            return invalid();
+        }
+        ApiResult<T> decoded = decode(body, type);
+        if (decoded instanceof ApiResult.Success<T> success) {
+            return new ApiResult.Success<>(Optional.of(success.data()));
+        }
+        return new ApiResult.Failure<>(((ApiResult.Failure<T>) decoded).error());
     }
 
     /** リクエスト本文をJSON文字列にする。 */

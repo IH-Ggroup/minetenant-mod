@@ -11,6 +11,7 @@ import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -123,10 +124,6 @@ public final class HonoApiClient implements AutoCloseable {
      */
     public <T> CompletableFuture<PostOutcome<T>> post(String path, String requestId, Object body,
             Map<String, String> extraHeaders, Type type) {
-        if (lacksRequiredToken(path)) {
-            return CompletableFuture.completedFuture(
-                    loggedPost(path, new PostOutcome.NotSent<>(ApiError.Kind.UNAUTHORIZED)));
-        }
         String json;
         try {
             json = JsonCodec.encode(body);
@@ -134,7 +131,7 @@ public final class HonoApiClient implements AutoCloseable {
             return CompletableFuture.completedFuture(
                     loggedPost(path, new PostOutcome.NotSent<>(ApiError.Kind.INVALID_REQUEST)));
         }
-        return this.<PostOutcome<T>>execute(
+        return sendPost(path,
                 () -> {
                     HttpRequest.Builder request = newRequest(path)
                             .header("Content-Type", "application/json; charset=utf-8")
@@ -143,9 +140,30 @@ public final class HonoApiClient implements AutoCloseable {
                             .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
                             .build();
                 },
+                responseBody -> JsonCodec.decode(responseBody, type));
+    }
+
+    /** 本文なしでPOSTする。`data: null` は空のOptionalの成功になる。それ以外の扱いはpostと同じ。 */
+    public <T> CompletableFuture<PostOutcome<Optional<T>>> postNullable(String path, String requestId,
+            Class<T> type) {
+        return sendPost(path,
+                () -> newRequest(path)
+                        .header(REQUEST_ID_HEADER, requestId)
+                        .POST(HttpRequest.BodyPublishers.noBody())
+                        .build(),
+                body -> JsonCodec.<T>decodeNullable(body, type));
+    }
+
+    private <T> CompletableFuture<PostOutcome<T>> sendPost(String path, Supplier<HttpRequest> request,
+            Function<String, ApiResult<T>> decoder) {
+        if (lacksRequiredToken(path)) {
+            return CompletableFuture.completedFuture(
+                    loggedPost(path, new PostOutcome.NotSent<>(ApiError.Kind.UNAUTHORIZED)));
+        }
+        return this.<PostOutcome<T>>execute(request,
                 kind -> loggedPost(path, new PostOutcome.NotSent<>(kind)),
                 (response, throwable) -> loggedPost(path, throwable == null
-                        ? toOutcome(response, type)
+                        ? toOutcome(response, decoder)
                         : outcomeOf(throwable)));
     }
 
@@ -230,11 +248,12 @@ public final class HonoApiClient implements AutoCloseable {
         return new ApiResult.Failure<>(new ApiError(kind, status));
     }
 
-    private static <T> PostOutcome<T> toOutcome(HttpResponse<String> response, Type type) {
+    private static <T> PostOutcome<T> toOutcome(HttpResponse<String> response,
+            Function<String, ApiResult<T>> decoder) {
         int status = response.statusCode();
         if (status == 200 || status == 201) {
             // 成功statusで本文が読めない場合、処理は済んでいる可能性があるため失敗にせず結果不明にする
-            ApiResult<T> decoded = JsonCodec.decode(response.body(), type);
+            ApiResult<T> decoded = decoder.apply(response.body());
             if (decoded instanceof ApiResult.Success<T> success) {
                 return new PostOutcome.Success<>(success.data());
             }
