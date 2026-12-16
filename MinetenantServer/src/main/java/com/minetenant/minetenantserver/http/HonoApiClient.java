@@ -82,12 +82,21 @@ public final class HonoApiClient implements AutoCloseable {
     }
 
     public <T> CompletableFuture<ApiResult<T>> get(String path, Type type) {
+        return get(path, Map.of(), type);
+    }
+
+    /** 呼び出しごとのheaderを付けてGETする。Authorization・Content-Type・Accept・X-Request-Idは上書きできない(無視する)。 */
+    public <T> CompletableFuture<ApiResult<T>> get(String path, Map<String, String> extraHeaders, Class<T> type) {
+        return get(path, extraHeaders, (Type) type);
+    }
+
+    public <T> CompletableFuture<ApiResult<T>> get(String path, Map<String, String> extraHeaders, Type type) {
         if (lacksRequiredToken(path)) {
             return CompletableFuture.completedFuture(
                     loggedGet(path, new ApiResult.Failure<>(ApiError.of(ApiError.Kind.UNAUTHORIZED))));
         }
         return this.<ApiResult<T>>execute(
-                () -> newRequest(path).GET().build(),
+                () -> applyExtraHeaders(newRequest(path), extraHeaders).GET().build(),
                 kind -> loggedGet(path, new ApiResult.Failure<>(ApiError.of(kind))),
                 (response, throwable) -> loggedGet(path, throwable == null
                         ? toResult(response, type)
@@ -130,13 +139,7 @@ public final class HonoApiClient implements AutoCloseable {
                     HttpRequest.Builder request = newRequest(path)
                             .header("Content-Type", "application/json; charset=utf-8")
                             .header(REQUEST_ID_HEADER, requestId);
-                    // 予約済みのheaderは上書きさせない。それ以外は同名があれば置き換える(二重に送らない)
-                    extraHeaders.forEach((name, value) -> {
-                        if (!RESERVED_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
-                            request.setHeader(name, value);
-                        }
-                    });
-                    return request
+                    return applyExtraHeaders(request, extraHeaders)
                             .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
                             .build();
                 },
@@ -186,6 +189,16 @@ public final class HonoApiClient implements AutoCloseable {
     private static boolean isMinecraftPath(String path) {
         String normalized = path.startsWith("/") ? path : "/" + path;
         return stripQuery(normalized).startsWith(MINECRAFT_PATH_PREFIX);
+    }
+
+    /** 予約済みのheaderは上書きさせない。それ以外は同名があれば置き換える(二重に送らない)。 */
+    private static HttpRequest.Builder applyExtraHeaders(HttpRequest.Builder request, Map<String, String> extraHeaders) {
+        extraHeaders.forEach((name, value) -> {
+            if (!RESERVED_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
+                request.setHeader(name, value);
+            }
+        });
+        return request;
     }
 
     private HttpRequest.Builder newRequest(String path) {
