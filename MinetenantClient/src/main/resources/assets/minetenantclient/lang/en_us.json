@@ -15,7 +15,12 @@
     "minetenantclient.gui.link.status.success": "Link code accepted",
     "minetenantclient.link.error.empty": "Please enter a link code",
     "minetenantclient.link.error.invalid_format": "The link code format is invalid",
-    "minetenantclient.link.error.code_rejected": "The link code is invalid or expired",
+    "minetenantclient.link.error.code_rejected": "The link code is not valid",
+    "minetenantclient.link.error.code_expired": "The link code has expired. Please issue a new one on the website",
+    "minetenantclient.link.error.code_used": "This link code has already been used",
+    "minetenantclient.link.error.account_already_linked": "This account is already linked to a Minecraft account",
+    "minetenantclient.link.error.uuid_already_linked": "This Minecraft account is already linked to another account",
+    "minetenantclient.link.error.auth_failed": "Server authentication failed. Please contact the server admin",
     "minetenantclient.link.error.unknown": "Linking failed. Please try again",
 
     "minetenantclient.gui.button.debug": "Debug",
