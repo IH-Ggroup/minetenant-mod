@@ -12,6 +12,7 @@ import java.util.concurrent.CompletableFuture;
 
 import org.junit.jupiter.api.Test;
 
+import com.minetenant.minetenantserver.network.PurchaseResult;
 import com.minetenant.minetenantserver.network.PurchaseResultCode;
 
 class PendingPurchaseRegistryTest {
@@ -45,8 +46,8 @@ class PendingPurchaseRegistryTest {
                 this.registry.admit(this.buyer, REQUEST_A, "p1"));
         assertFalse(existing.result().isDone());
 
-        this.registry.complete(started.key(), started.operation(), PurchaseResultCode.ACCEPTED);
-        assertEquals(PurchaseResultCode.ACCEPTED, existing.result().join());
+        this.registry.complete(started.key(), started.operation(), PurchaseResult.of(PurchaseResultCode.ACCEPTED));
+        assertEquals(PurchaseResult.of(PurchaseResultCode.ACCEPTED), existing.result().join());
     }
 
     @Test
@@ -59,27 +60,27 @@ class PendingPurchaseRegistryTest {
     @Test
     void completionClearsPendingAndKeepsTheRecord() {
         PendingPurchaseRegistry.Started started = this.start(this.buyer, REQUEST_A, "p1");
-        this.registry.complete(started.key(), started.operation(), PurchaseResultCode.ACCEPTED);
+        this.registry.complete(started.key(), started.operation(), PurchaseResult.of(PurchaseResultCode.ACCEPTED));
 
         // 別の購入を始められ、元の記録は結果が返る
         this.start(this.buyer, REQUEST_B, "p2");
         PendingPurchaseRegistry.Existing existing = assertInstanceOf(PendingPurchaseRegistry.Existing.class,
                 this.registry.admit(this.buyer, REQUEST_A, "p1"));
-        assertEquals(PurchaseResultCode.ACCEPTED, existing.result().join());
+        assertEquals(PurchaseResult.of(PurchaseResultCode.ACCEPTED), existing.result().join());
     }
 
     @Test
     void returnedFutureIsACopy() {
         PendingPurchaseRegistry.Started started = this.start(this.buyer, REQUEST_A, "p1");
-        CompletableFuture<PurchaseResultCode> first = started.operation().result().copy();
-        this.registry.complete(started.key(), started.operation(), PurchaseResultCode.ACCEPTED);
+        CompletableFuture<PurchaseResult> first = started.operation().result().copy();
+        this.registry.complete(started.key(), started.operation(), PurchaseResult.of(PurchaseResultCode.ACCEPTED));
 
         PendingPurchaseRegistry.Existing existing = assertInstanceOf(PendingPurchaseRegistry.Existing.class,
                 this.registry.admit(this.buyer, REQUEST_A, "p1"));
         assertNotSame(first, existing.result());
-        existing.result().obtrudeValue(PurchaseResultCode.BUSY);
+        existing.result().obtrudeValue(PurchaseResult.of(PurchaseResultCode.BUSY));
 
-        assertEquals(PurchaseResultCode.ACCEPTED, ((PendingPurchaseRegistry.Existing) this.registry
+        assertEquals(PurchaseResult.of(PurchaseResultCode.ACCEPTED), ((PendingPurchaseRegistry.Existing) this.registry
                 .admit(this.buyer, REQUEST_A, "p1")).result().join());
     }
 
@@ -90,7 +91,7 @@ class PendingPurchaseRegistryTest {
                 "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3"};
         for (String id : ids) {
             PendingPurchaseRegistry.Started started = this.start(this.buyer, id, "p1");
-            this.registry.complete(started.key(), started.operation(), PurchaseResultCode.ACCEPTED);
+            this.registry.complete(started.key(), started.operation(), PurchaseResult.of(PurchaseResultCode.ACCEPTED));
         }
 
         // 最古の1件だけが消え、再送すると新規扱いになる
@@ -104,7 +105,7 @@ class PendingPurchaseRegistryTest {
                 "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4"};
         for (int i = 0; i < players.length; i++) {
             PendingPurchaseRegistry.Started started = this.start(players[i], ids[i], "p1");
-            this.registry.complete(started.key(), started.operation(), PurchaseResultCode.ACCEPTED);
+            this.registry.complete(started.key(), started.operation(), PurchaseResult.of(PurchaseResultCode.ACCEPTED));
         }
 
         assertInstanceOf(PendingPurchaseRegistry.Started.class, this.registry.admit(players[0], ids[0], "p1"));
@@ -112,7 +113,7 @@ class PendingPurchaseRegistryTest {
     }
 
     private void completeAs(PendingPurchaseRegistry.Started started, PurchaseResultCode code) {
-        this.registry.complete(started.key(), started.operation(), code);
+        this.registry.complete(started.key(), started.operation(), PurchaseResult.of(code));
     }
 
     @Test
@@ -148,7 +149,7 @@ class PendingPurchaseRegistryTest {
 
         PendingPurchaseRegistry.Existing saved = assertInstanceOf(PendingPurchaseRegistry.Existing.class,
                 this.registry.admit(this.buyer, REQUEST_A, "p1"));
-        assertEquals(PurchaseResultCode.UNKNOWN, saved.result().join());
+        assertEquals(PurchaseResult.of(PurchaseResultCode.UNKNOWN), saved.result().join());
     }
 
     @Test
@@ -161,8 +162,8 @@ class PendingPurchaseRegistryTest {
         assertFalse(sharing.result().isDone());
 
         this.completeAs(recheck, PurchaseResultCode.ACCEPTED);
-        assertEquals(PurchaseResultCode.ACCEPTED, sharing.result().join());
-        assertEquals(PurchaseResultCode.ACCEPTED, ((PendingPurchaseRegistry.Existing) this.registry
+        assertEquals(PurchaseResult.of(PurchaseResultCode.ACCEPTED), sharing.result().join());
+        assertEquals(PurchaseResult.of(PurchaseResultCode.ACCEPTED), ((PendingPurchaseRegistry.Existing) this.registry
                 .admit(this.buyer, REQUEST_A, "p1")).result().join());
     }
 
@@ -209,7 +210,7 @@ class PendingPurchaseRegistryTest {
         // 同じrequestIdは新規扱いにならず、確認し直しの回数も戻らない
         PendingPurchaseRegistry.Existing saved = assertInstanceOf(PendingPurchaseRegistry.Existing.class,
                 this.registry.admit(this.buyer, REQUEST_A, "p1"));
-        assertEquals(PurchaseResultCode.UNKNOWN, saved.result().join());
+        assertEquals(PurchaseResult.of(PurchaseResultCode.UNKNOWN), saved.result().join());
     }
 
     @Test

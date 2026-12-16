@@ -27,6 +27,7 @@ public final class PurchasePackets {
     /** 結果packetの受信を登録する。 */
     public static void register() {
         ClientPlayNetworking.registerGlobalReceiver(PurchaseAccepted.ID,
-                (payload, context) -> CLIENT.onResponse(payload.requestId(), payload.code()));
+                (payload, context) -> CLIENT.onResponse(payload.requestId(),
+                        new PurchaseResult(payload.code(), payload.transactionId())));
     }
 }

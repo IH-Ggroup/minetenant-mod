@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.LongSupplier;
 
+import com.minetenant.minetenantserver.network.PurchaseResult;
 import com.minetenant.minetenantserver.network.PurchaseResultCode;
 
 /**
@@ -28,10 +29,10 @@ class PendingPurchaseRegistry {
     }
 
     /** rechecked: 結果不明のあとの確認し直しとして始めた操作。確認し直しは1回までなので、再度の確認し直しはしない。 */
-    record Operation(String productId, CompletableFuture<PurchaseResultCode> result, boolean rechecked) {
+    record Operation(String productId, CompletableFuture<PurchaseResult> result, boolean rechecked) {
     }
 
-    private record Done(Operation operation, PurchaseResultCode code, long completedNanos) {
+    private record Done(Operation operation, PurchaseResult result, long completedNanos) {
     }
 
     /** {@link #admit} の結果。 */
@@ -39,7 +40,7 @@ class PendingPurchaseRegistry {
     }
 
     /** 既知の操作。resultは保存した結果のcopyで、呼び出し側が変えても記録は変わらない。 */
-    record Existing(CompletableFuture<PurchaseResultCode> result) implements Admission {
+    record Existing(CompletableFuture<PurchaseResult> result) implements Admission {
     }
 
     /** 同じrequestIdが別の商品で使われた。 */
@@ -105,7 +106,7 @@ class PendingPurchaseRegistry {
                     return new Conflict();
                 }
                 // 結果不明で、まだ確認し直していない記録だけ、1回確認し直せる
-                boolean recheckable = done.code() == PurchaseResultCode.UNKNOWN && !done.operation().rechecked();
+                boolean recheckable = done.result().code() == PurchaseResultCode.UNKNOWN && !done.operation().rechecked();
                 if (!recheckable) {
                     return new Existing(done.operation().result().copy());
                 }
@@ -134,7 +135,7 @@ class PendingPurchaseRegistry {
         long perPlayer = this.pending.containsKey(buyer) ? 1 : 0;
         long total = this.pending.size();
         for (Map.Entry<Key, Done> entry : this.completed.entrySet()) {
-            if (entry.getValue().code() == PurchaseResultCode.UNKNOWN) {
+            if (entry.getValue().result().code() == PurchaseResultCode.UNKNOWN) {
                 total++;
                 if (entry.getKey().buyer().equals(buyer)) {
                     perPlayer++;
@@ -152,7 +153,7 @@ class PendingPurchaseRegistry {
     }
 
     /** 処理中の操作を完了にして結果を通知する。通知は lock の外で行う。 */
-    void complete(Key key, Operation operation, PurchaseResultCode result) {
+    void complete(Key key, Operation operation, PurchaseResult result) {
         synchronized (this.lock) {
             this.pending.remove(key.buyer());
             this.completed.put(key, new Done(operation, result, this.nanoClock.getAsLong()));
@@ -165,7 +166,7 @@ class PendingPurchaseRegistry {
     /** 保存期間を過ぎた、確定済みの記録を消す。結果不明の記録は残す。 */
     private void purgeExpired() {
         long now = this.nanoClock.getAsLong();
-        this.completed.values().removeIf(done -> done.code() != PurchaseResultCode.UNKNOWN
+        this.completed.values().removeIf(done -> done.result().code() != PurchaseResultCode.UNKNOWN
                 && now - done.completedNanos() >= this.retentionNanos);
     }
 
@@ -197,6 +198,6 @@ class PendingPurchaseRegistry {
     }
 
     private static boolean isConfirmed(Done done) {
-        return done.code() != PurchaseResultCode.UNKNOWN;
+        return done.result().code() != PurchaseResultCode.UNKNOWN;
     }
 }

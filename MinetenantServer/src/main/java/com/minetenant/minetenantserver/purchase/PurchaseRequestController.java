@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.minetenant.minetenantserver.catalog.ProductDetailRequestProcessor;
+import com.minetenant.minetenantserver.network.PurchaseResult;
 import com.minetenant.minetenantserver.network.PurchaseResultCode;
 
 /**
@@ -69,7 +70,7 @@ public class PurchaseRequestController {
      * @param requestId Clientが購入確定1回につき1つ作るID
      * @param productId Clientから届いた商品ID
      */
-    public CompletableFuture<PurchaseResultCode> process(UUID buyer, String requestId, String productId) {
+    public CompletableFuture<PurchaseResult> process(UUID buyer, String requestId, String productId) {
         if (buyer == null || requestId == null || !REQUEST_ID_FORMAT.matcher(requestId).matches()
                 || !ProductDetailRequestProcessor.isValidProductId(productId)) {
             return done(PurchaseResultCode.INVALID_REQUEST);
@@ -94,16 +95,16 @@ public class PurchaseRequestController {
 
     private void execute(PendingPurchaseRegistry.Key key, PendingPurchaseRegistry.Operation operation) {
         // serviceのfutureは変更せず、こちらのfutureへ写してtimeoutをかける
-        CompletableFuture<PurchaseResultCode> outcome = new CompletableFuture<>();
+        CompletableFuture<PurchaseResult> outcome = new CompletableFuture<>();
         outcome.orTimeout(this.timeout.toMillis(), TimeUnit.MILLISECONDS)
-                .whenComplete((code, error) -> this.finish(key, operation, code, error));
+                .whenComplete((value, error) -> this.finish(key, operation, value, error));
 
         try {
-            this.service.purchase(key.buyer(), key.requestId(), operation.productId()).whenComplete((code, error) -> {
+            this.service.purchase(key.buyer(), key.requestId(), operation.productId()).whenComplete((value, error) -> {
                 if (error != null) {
                     outcome.completeExceptionally(error);
                 } else {
-                    outcome.complete(code);
+                    outcome.complete(value);
                 }
             });
         } catch (RuntimeException e) {
@@ -113,18 +114,20 @@ public class PurchaseRequestController {
     }
 
     private void finish(PendingPurchaseRegistry.Key key, PendingPurchaseRegistry.Operation operation,
-            PurchaseResultCode code, Throwable error) {
+            PurchaseResult value, Throwable error) {
         if (error != null) {
             LOGGER.error("Purchase service failed: requestId={}", key.requestId(), error);
         }
 
         // 失敗も完了として残す。結果不明は1回だけ確認し直せる(registryが判断する)
-        PurchaseResultCode result = error != null || code == null ? PurchaseResultCode.UNKNOWN : code;
+        PurchaseResult result = error != null || value == null
+                ? PurchaseResult.of(PurchaseResultCode.UNKNOWN)
+                : value;
 
         this.registry.complete(key, operation, result);
     }
 
-    private static CompletableFuture<PurchaseResultCode> done(PurchaseResultCode code) {
-        return CompletableFuture.completedFuture(code);
+    private static CompletableFuture<PurchaseResult> done(PurchaseResultCode code) {
+        return CompletableFuture.completedFuture(PurchaseResult.of(code));
     }
 }

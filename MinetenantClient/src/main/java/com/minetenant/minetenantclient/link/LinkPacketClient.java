@@ -80,6 +80,11 @@ public class LinkPacketClient implements LinkSubmitter {
         return switch (result) {
             case SUCCESS -> Outcome.success();
             case CODE_REJECTED -> Outcome.failure(LinkError.CODE_REJECTED);
+            case CODE_EXPIRED -> Outcome.failure(LinkError.CODE_EXPIRED);
+            case CODE_USED -> Outcome.failure(LinkError.CODE_USED);
+            case ACCOUNT_ALREADY_LINKED -> Outcome.failure(LinkError.ACCOUNT_ALREADY_LINKED);
+            case UUID_ALREADY_LINKED -> Outcome.failure(LinkError.UUID_ALREADY_LINKED);
+            case AUTH_FAILED -> Outcome.failure(LinkError.AUTH_FAILED);
             case UNKNOWN -> Outcome.failure(LinkError.UNKNOWN);
         };
     }
