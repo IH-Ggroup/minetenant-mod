@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 
 import com.minetenant.minetenantserver.http.ApiError;
 import com.minetenant.minetenantserver.http.PostOutcome;
+import com.minetenant.minetenantserver.network.PurchaseResult;
 import com.minetenant.minetenantserver.network.PurchaseResultCode;
 
 /** Honoの購入POSTの結果を PurchaseResultCode に変換する。例外は投げない。 */
@@ -15,19 +16,20 @@ final class PurchaseResultMapper {
     private PurchaseResultMapper() {
     }
 
-    static PurchaseResultCode from(PostOutcome<PurchaseApiResult> outcome, String requestId, String productId) {
+    static PurchaseResult from(PostOutcome<PurchaseApiResult> outcome, String requestId, String productId) {
         return switch (outcome) {
             case PostOutcome.Success<PurchaseApiResult> success -> {
                 if (success.data().matches(requestId, productId)) {
-                    yield PurchaseResultCode.ACCEPTED;
+                    yield new PurchaseResult(PurchaseResultCode.ACCEPTED, success.data().id());
                 }
                 // 成功statusでも別の購入を指す応答は、処理済みか分からないため結果不明にする
                 LOGGER.warn("Hono purchase response does not match the request");
-                yield PurchaseResultCode.UNKNOWN;
+                yield PurchaseResult.of(PurchaseResultCode.UNKNOWN);
             }
-            case PostOutcome.BusinessError<PurchaseApiResult> error -> fromError(error.status(), error.code());
-            case PostOutcome.NotSent<PurchaseApiResult> notSent -> fromNotSent(notSent.reason());
-            case PostOutcome.Unknown<PurchaseApiResult> unknown -> PurchaseResultCode.UNKNOWN;
+            case PostOutcome.BusinessError<PurchaseApiResult> error -> PurchaseResult
+                    .of(fromError(error.status(), error.code()));
+            case PostOutcome.NotSent<PurchaseApiResult> notSent -> PurchaseResult.of(fromNotSent(notSent.reason()));
+            case PostOutcome.Unknown<PurchaseApiResult> unknown -> PurchaseResult.of(PurchaseResultCode.UNKNOWN);
         };
     }
 

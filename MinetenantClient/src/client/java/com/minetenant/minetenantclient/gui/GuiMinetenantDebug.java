@@ -13,6 +13,9 @@ import fi.dy.masa.malilib.util.StringUtils;
 
 import com.minetenant.minetenantclient.catalog.ProductDetailFixtures;
 import com.minetenant.minetenantclient.catalog.ProductDetailViewModel;
+import com.minetenant.minetenantclient.network.PurchaseResult;
+import com.minetenant.minetenantclient.network.PurchaseResultCode;
+import com.minetenant.minetenantclient.purchase.PurchaseErrorMapper;
 import com.minetenant.minetenantclient.debug.DebugLog;
 import com.minetenant.minetenantclient.gui.ProductListFixtureLauncher.DetailFixture;
 import com.minetenant.minetenantclient.gui.ProductListFixtureLauncher.Fixture;
@@ -31,7 +34,7 @@ public class GuiMinetenantDebug extends BaseScreen {
     private static final int FIXTURE_BUTTON_WIDTH = 80;
     private static final int MARGIN = 10;
     private static final int LINE_HEIGHT = 12;
-    private static final int LOG_TOP = 124;
+    private static final int LOG_TOP = 146;
 
     private static final int COLOR_INFO = 0xFFFFFFFF;
     private static final int COLOR_SUCCESS = 0xFF55FF55;
@@ -72,8 +75,21 @@ public class GuiMinetenantDebug extends BaseScreen {
         // 購入確認GUIをfixtureで確認する
         ButtonGeneric confirmButton = new ButtonGeneric(MARGIN, 98, FIXTURE_BUTTON_WIDTH, BUTTON_HEIGHT,
                 StringUtils.translate("minetenantclient.gui.button.fixture_purchase_confirm"));
-        this.addButton(confirmButton, (btn, mouseButton) -> ProductListFixtureLauncher.openPurchaseConfirm(this,
+        this.addButton(confirmButton, (btn, mouseButton) -> ProductListFixtureLauncher.openPurchaseConfirm(this, this,
                 ProductDetailViewModel.from(ProductDetailFixtures.available())));
+
+        // 購入結果GUIを結果コードごとに確認する
+        int resultX = MARGIN;
+        for (PurchaseResultCode code : new PurchaseResultCode[] { PurchaseResultCode.ACCEPTED, PurchaseResultCode.SOLD_OUT,
+                PurchaseResultCode.NOT_LINKED, PurchaseResultCode.SELF_PURCHASE, PurchaseResultCode.UNAVAILABLE, PurchaseResultCode.BUSY,
+                PurchaseResultCode.UNKNOWN }) {
+            ButtonGeneric button = new ButtonGeneric(resultX, 120, FIXTURE_BUTTON_WIDTH, BUTTON_HEIGHT,
+                    StringUtils.translate(PurchaseErrorMapper.map(code).titleKey()));
+            this.addButton(button,
+                    (btn, mouseButton) -> ProductListFixtureLauncher.openPurchaseResult(this, "fixture",
+                            new PurchaseResult(code, "fixture-transaction")));
+            resultX += FIXTURE_BUTTON_WIDTH + 4;
+        }
 
         // 商品詳細GUIの画面状態をfixtureで確認する
         int detailX = MARGIN;

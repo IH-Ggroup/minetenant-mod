@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
-import com.minetenant.minetenantserver.network.PurchaseResultCode;
+import com.minetenant.minetenantserver.network.PurchaseResult;
 
 /**
  * 購入操作(player UUID + requestId)の処理中・完了の記録を持つ。
@@ -19,7 +19,7 @@ class PendingPurchaseRegistry {
     record Key(UUID buyer, String requestId) {
     }
 
-    record Operation(String productId, CompletableFuture<PurchaseResultCode> result) {
+    record Operation(String productId, CompletableFuture<PurchaseResult> result) {
     }
 
     /** {@link #admit} の結果。 */
@@ -27,7 +27,7 @@ class PendingPurchaseRegistry {
     }
 
     /** 既知の操作。resultは保存した結果のcopyで、呼び出し側が変えても記録は変わらない。 */
-    record Existing(CompletableFuture<PurchaseResultCode> result) implements Admission {
+    record Existing(CompletableFuture<PurchaseResult> result) implements Admission {
     }
 
     /** 同じrequestIdが別の商品で使われた。 */
@@ -81,7 +81,7 @@ class PendingPurchaseRegistry {
     }
 
     /** 処理中の操作を完了にして結果を通知する。通知は lock の外で行う。 */
-    void complete(Key key, Operation operation, PurchaseResultCode result) {
+    void complete(Key key, Operation operation, PurchaseResult result) {
         synchronized (this.lock) {
             this.pending.remove(key.buyer());
             this.completed.put(key, operation);

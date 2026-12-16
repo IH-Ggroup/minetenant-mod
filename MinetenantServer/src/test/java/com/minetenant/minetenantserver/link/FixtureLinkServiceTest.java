@@ -15,17 +15,17 @@ class FixtureLinkServiceTest {
 
     @Test
     void ordinaryCodeSucceeds() {
-        assertEquals(LinkResultCode.SUCCESS, service.link(player, "ABC123"));
+        assertEquals(LinkResultCode.SUCCESS, service.link(player, "ABC123").join());
     }
 
     @Test
     void failPrefixIsRejected() {
-        assertEquals(LinkResultCode.CODE_REJECTED, service.link(player, "FAIL-1"));
-        assertEquals(LinkResultCode.CODE_REJECTED, service.link(player, "fail-1"));
+        assertEquals(LinkResultCode.CODE_REJECTED, service.link(player, "FAIL-1").join());
+        assertEquals(LinkResultCode.CODE_REJECTED, service.link(player, "fail-1").join());
     }
 
     @Test
     void errorPrefixIsUnknown() {
-        assertEquals(LinkResultCode.UNKNOWN, service.link(player, "ERROR-1"));
+        assertEquals(LinkResultCode.UNKNOWN, service.link(player, "ERROR-1").join());
     }
 }

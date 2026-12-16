@@ -8,6 +8,7 @@ import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.minetenant.minetenantserver.network.PurchaseResult;
 import com.minetenant.minetenantserver.network.PurchaseResultCode;
 
 /**
@@ -39,21 +40,21 @@ class PurchaseRetryService implements PurchaseService {
 
     /** 1つの購入操作の再試行の状態。 */
     private record Operation(UUID buyer, String requestId, String productId, long startedNanos,
-            CompletableFuture<PurchaseResultCode> result) {
+            CompletableFuture<PurchaseResult> result) {
     }
 
     @Override
-    public CompletableFuture<PurchaseResultCode> purchase(UUID buyer, String requestId, String productId) {
+    public CompletableFuture<PurchaseResult> purchase(UUID buyer, String requestId, String productId) {
         Operation operation = new Operation(buyer, requestId, productId, this.nanoClock.getAsLong(),
                 new CompletableFuture<>());
 
-        this.delegate.purchase(buyer, requestId, productId).whenComplete((code, error) -> {
-            if (error == null && code == PurchaseResultCode.UNKNOWN) {
+        this.delegate.purchase(buyer, requestId, productId).whenComplete((value, error) -> {
+            if (error == null && value != null && value.code() == PurchaseResultCode.UNKNOWN) {
                 this.lookupAfterDelay(operation, 1);
             } else if (error != null) {
                 operation.result().completeExceptionally(error);
             } else {
-                operation.result().complete(code);
+                operation.result().complete(value);
             }
         });
 
@@ -71,7 +72,7 @@ class PurchaseRetryService implements PurchaseService {
             this.scheduler.schedule(this.policy.delayBefore(attempt, this.random), () -> this.lookupNow(operation, attempt));
         } catch (RuntimeException e) {
             LOGGER.warn("Purchase retry could not be scheduled: requestId={}", operation.requestId(), e);
-            operation.result().complete(PurchaseResultCode.UNKNOWN);
+            operation.result().complete(PurchaseResult.of(PurchaseResultCode.UNKNOWN));
         }
     }
 
@@ -91,7 +92,7 @@ class PurchaseRetryService implements PurchaseService {
         lookupFuture.whenComplete((result, error) -> {
             // 失敗や不正な応答は「まだ分からない」として次へ進む
             if (error == null && result instanceof PurchaseLookup.Settled settled) {
-                operation.result().complete(settled.code());
+                operation.result().complete(settled.result());
             } else {
                 this.lookupAfterDelay(operation, attempt + 1);
             }
@@ -105,16 +106,18 @@ class PurchaseRetryService implements PurchaseService {
         }
 
         LOGGER.info("Purchase resend: requestId={}", operation.requestId());
-        CompletableFuture<PurchaseResultCode> resent;
+        CompletableFuture<PurchaseResult> resent;
         try {
             resent = this.delegate.purchase(operation.buyer(), operation.requestId(), operation.productId());
         } catch (RuntimeException e) {
             resent = CompletableFuture.failedFuture(e);
         }
 
-        resent.whenComplete((code, error) -> {
-            PurchaseResultCode result = error != null || code == null ? PurchaseResultCode.UNKNOWN : code;
-            if (result == PurchaseResultCode.UNKNOWN) {
+        resent.whenComplete((value, error) -> {
+            PurchaseResult result = error != null || value == null
+                    ? PurchaseResult.of(PurchaseResultCode.UNKNOWN)
+                    : value;
+            if (result.code() == PurchaseResultCode.UNKNOWN) {
                 LOGGER.warn("Purchase retry gave up: requestId={}", operation.requestId());
             }
             operation.result().complete(result);
@@ -128,7 +131,7 @@ class PurchaseRetryService implements PurchaseService {
         }
 
         LOGGER.warn("Purchase retry gave up: requestId={}, reason=time budget", operation.requestId());
-        operation.result().complete(PurchaseResultCode.UNKNOWN);
+        operation.result().complete(PurchaseResult.of(PurchaseResultCode.UNKNOWN));
         return true;
     }
 }

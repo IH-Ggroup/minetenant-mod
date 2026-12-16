@@ -19,6 +19,7 @@ import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 
+import com.minetenant.minetenantserver.network.PurchaseResult;
 import com.minetenant.minetenantserver.network.PurchaseResultCode;
 
 /** 再送や同時の要求で、購入serviceを二重に呼ばないことを確認する。 */
@@ -29,18 +30,18 @@ class PurchaseRequestControllerTest {
 
     /** 呼び出しを数え、結果をテストから完了させるservice。 */
     private static final class FakeService implements PurchaseService {
-        final List<CompletableFuture<PurchaseResultCode>> calls = new CopyOnWriteArrayList<>();
-        Supplier<CompletableFuture<PurchaseResultCode>> behavior = CompletableFuture::new;
+        final List<CompletableFuture<PurchaseResult>> calls = new CopyOnWriteArrayList<>();
+        Supplier<CompletableFuture<PurchaseResult>> behavior = CompletableFuture::new;
 
         @Override
-        public CompletableFuture<PurchaseResultCode> purchase(UUID buyer, String requestId, String productId) {
-            CompletableFuture<PurchaseResultCode> future = this.behavior.get();
+        public CompletableFuture<PurchaseResult> purchase(UUID buyer, String requestId, String productId) {
+            CompletableFuture<PurchaseResult> future = this.behavior.get();
             this.calls.add(future);
             return future;
         }
 
         void completeLast(PurchaseResultCode code) {
-            this.calls.get(this.calls.size() - 1).complete(code);
+            this.calls.get(this.calls.size() - 1).complete(PurchaseResult.of(code));
         }
     }
 
@@ -51,23 +52,23 @@ class PurchaseRequestControllerTest {
         return UUID.randomUUID().toString();
     }
 
-    private static PurchaseResultCode await(CompletableFuture<PurchaseResultCode> future) {
+    private static PurchaseResultCode await(CompletableFuture<PurchaseResult> future) {
         try {
-            return future.get(5, TimeUnit.SECONDS);
+            return future.get(5, TimeUnit.SECONDS).code();
         } catch (Exception e) {
             throw new AssertionError(e);
         }
     }
 
-    private static CompletableFuture<PurchaseResultCode> accepted() {
-        return CompletableFuture.completedFuture(PurchaseResultCode.ACCEPTED);
+    private static CompletableFuture<PurchaseResult> accepted() {
+        return CompletableFuture.completedFuture(PurchaseResult.of(PurchaseResultCode.ACCEPTED));
     }
 
     @Test
     void resendWhilePendingSharesResult() {
         String id = newId();
-        CompletableFuture<PurchaseResultCode> first = controller.process(BUYER, id, "p1");
-        CompletableFuture<PurchaseResultCode> second = controller.process(BUYER, id, "p1");
+        CompletableFuture<PurchaseResult> first = controller.process(BUYER, id, "p1");
+        CompletableFuture<PurchaseResult> second = controller.process(BUYER, id, "p1");
 
         assertFalse(first.isDone());
         assertFalse(second.isDone());
@@ -89,9 +90,19 @@ class PurchaseRequestControllerTest {
     }
 
     @Test
+    void resendKeepsTransactionId() {
+        service.behavior = () -> CompletableFuture
+                .completedFuture(new PurchaseResult(PurchaseResultCode.ACCEPTED, "tx-1"));
+        String id = newId();
+        await(controller.process(BUYER, id, "p1"));
+
+        assertEquals("tx-1", controller.process(BUYER, id, "p1").join().transactionId());
+    }
+
+    @Test
     void sameRequestIdForAnotherProductConflicts() {
         String id = newId();
-        CompletableFuture<PurchaseResultCode> first = controller.process(BUYER, id, "p1");
+        CompletableFuture<PurchaseResult> first = controller.process(BUYER, id, "p1");
 
         assertEquals(PurchaseResultCode.REQUEST_ID_CONFLICT, await(controller.process(BUYER, id, "p2")));
         service.completeLast(PurchaseResultCode.ACCEPTED);
@@ -105,11 +116,11 @@ class PurchaseRequestControllerTest {
     @Test
     void playersDoNotShareRecords() {
         String id = newId();
-        CompletableFuture<PurchaseResultCode> mine = controller.process(BUYER, id, "p1");
-        CompletableFuture<PurchaseResultCode> theirs = controller.process(OTHER, id, "p2");
+        CompletableFuture<PurchaseResult> mine = controller.process(BUYER, id, "p1");
+        CompletableFuture<PurchaseResult> theirs = controller.process(OTHER, id, "p2");
 
-        service.calls.get(0).complete(PurchaseResultCode.ACCEPTED);
-        service.calls.get(1).complete(PurchaseResultCode.UNKNOWN);
+        service.calls.get(0).complete(PurchaseResult.of(PurchaseResultCode.ACCEPTED));
+        service.calls.get(1).complete(PurchaseResult.of(PurchaseResultCode.UNKNOWN));
 
         assertEquals(PurchaseResultCode.ACCEPTED, await(mine));
         assertEquals(PurchaseResultCode.UNKNOWN, await(theirs));
@@ -130,7 +141,7 @@ class PurchaseRequestControllerTest {
     @Test
     void invalidInputIsRejectedAndNotRecorded() {
         String id = newId();
-        List<CompletableFuture<PurchaseResultCode>> results = List.of(
+        List<CompletableFuture<PurchaseResult>> results = List.of(
                 controller.process(null, id, "p1"),
                 controller.process(BUYER, null, "p1"),
                 controller.process(BUYER, "", "p1"),
@@ -140,7 +151,7 @@ class PurchaseRequestControllerTest {
                 controller.process(BUYER, id, "../p1"),
                 controller.process(BUYER, id, "a".repeat(65)));
 
-        for (CompletableFuture<PurchaseResultCode> result : results) {
+        for (CompletableFuture<PurchaseResult> result : results) {
             assertEquals(PurchaseResultCode.INVALID_REQUEST, await(result));
         }
         assertEquals(0, service.calls.size());
@@ -150,7 +161,7 @@ class PurchaseRequestControllerTest {
 
     @Test
     void failureBecomesUnknownAndIsNotRetried() {
-        List<Supplier<CompletableFuture<PurchaseResultCode>>> failures = List.of(
+        List<Supplier<CompletableFuture<PurchaseResult>>> failures = List.of(
                 () -> CompletableFuture.failedFuture(new IllegalStateException("boom")),
                 () -> {
                     throw new IllegalStateException("boom");
@@ -158,7 +169,7 @@ class PurchaseRequestControllerTest {
                 () -> null,
                 () -> CompletableFuture.completedFuture(null));
 
-        for (Supplier<CompletableFuture<PurchaseResultCode>> failure : failures) {
+        for (Supplier<CompletableFuture<PurchaseResult>> failure : failures) {
             AtomicInteger count = new AtomicInteger();
             PurchaseRequestController target = new PurchaseRequestController((buyer, requestId, productId) -> {
                 count.incrementAndGet();
@@ -203,7 +214,7 @@ class PurchaseRequestControllerTest {
     void callerCannotChangeSavedResult() {
         String id = newId();
         controller.process(BUYER, id, "p1").cancel(true);
-        controller.process(BUYER, id, "p1").complete(PurchaseResultCode.BUSY);
+        controller.process(BUYER, id, "p1").complete(PurchaseResult.of(PurchaseResultCode.BUSY));
         service.completeLast(PurchaseResultCode.ACCEPTED);
 
         assertEquals(PurchaseResultCode.ACCEPTED, await(controller.process(BUYER, id, "p1")));
@@ -254,7 +265,7 @@ class PurchaseRequestControllerTest {
         String id = newId();
         ExecutorService threads = Executors.newFixedThreadPool(16);
         CountDownLatch start = new CountDownLatch(1);
-        List<Future<CompletableFuture<PurchaseResultCode>>> submitted = new ArrayList<>();
+        List<Future<CompletableFuture<PurchaseResult>>> submitted = new ArrayList<>();
         try {
             for (int i = 0; i < 16; i++) {
                 submitted.add(threads.submit(() -> {
@@ -263,13 +274,13 @@ class PurchaseRequestControllerTest {
                 }));
             }
             start.countDown();
-            List<CompletableFuture<PurchaseResultCode>> results = new ArrayList<>();
-            for (Future<CompletableFuture<PurchaseResultCode>> future : submitted) {
+            List<CompletableFuture<PurchaseResult>> results = new ArrayList<>();
+            for (Future<CompletableFuture<PurchaseResult>> future : submitted) {
                 results.add(future.get(5, TimeUnit.SECONDS));
             }
             service.completeLast(PurchaseResultCode.ACCEPTED);
 
-            for (CompletableFuture<PurchaseResultCode> result : results) {
+            for (CompletableFuture<PurchaseResult> result : results) {
                 assertEquals(PurchaseResultCode.ACCEPTED, await(result));
             }
             assertEquals(1, service.calls.size());

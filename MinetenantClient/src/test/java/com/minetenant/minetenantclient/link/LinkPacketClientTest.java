@@ -96,6 +96,26 @@ class LinkPacketClientTest {
     }
 
     @Test
+    void detailedResponsesMapToMatchingErrors() {
+        client.submit("A", results::add);
+        client.submit("B", results::add);
+        client.submit("C", results::add);
+        client.submit("D", results::add);
+        client.submit("E", results::add);
+        client.onResponse(transport.ids.get(0), LinkResultCode.CODE_EXPIRED);
+        client.onResponse(transport.ids.get(1), LinkResultCode.CODE_USED);
+        client.onResponse(transport.ids.get(2), LinkResultCode.ACCOUNT_ALREADY_LINKED);
+        client.onResponse(transport.ids.get(3), LinkResultCode.UUID_ALREADY_LINKED);
+        client.onResponse(transport.ids.get(4), LinkResultCode.AUTH_FAILED);
+
+        assertEquals(LinkError.CODE_EXPIRED, results.get(0).error());
+        assertEquals(LinkError.CODE_USED, results.get(1).error());
+        assertEquals(LinkError.ACCOUNT_ALREADY_LINKED, results.get(2).error());
+        assertEquals(LinkError.UUID_ALREADY_LINKED, results.get(3).error());
+        assertEquals(LinkError.AUTH_FAILED, results.get(4).error());
+    }
+
+    @Test
     void requestIdsAreUnique() {
         client.submit("A", results::add);
         client.submit("B", results::add);

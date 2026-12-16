@@ -11,8 +11,18 @@ public enum LinkError {
     EMPTY("LINK-001", "minetenantclient.link.error.empty"),
     /** 形式が不正 */
     INVALID_FORMAT("LINK-002", "minetenantclient.link.error.invalid_format"),
-    /** コードが無効・期限切れ・使用済みなどで受け付けられなかった */
+    /** コードが存在しない・形式が不正などで受け付けられなかった */
     CODE_REJECTED("LINK-003", "minetenantclient.link.error.code_rejected"),
+    /** コードの有効期限が切れている */
+    CODE_EXPIRED("LINK-004", "minetenantclient.link.error.code_expired"),
+    /** コードがすでに使用済み */
+    CODE_USED("LINK-005", "minetenantclient.link.error.code_used"),
+    /** Webのアカウントがすでに連携済み */
+    ACCOUNT_ALREADY_LINKED("LINK-006", "minetenantclient.link.error.account_already_linked"),
+    /** このMinecraftアカウントがすでに別のWebアカウントと連携済み */
+    UUID_ALREADY_LINKED("LINK-007", "minetenantclient.link.error.uuid_already_linked"),
+    /** Serverの認証に失敗した */
+    AUTH_FAILED("LINK-008", "minetenantclient.link.error.auth_failed"),
     /** 上記以外の失敗。今後エラーが増えても番号は999のまま */
     UNKNOWN("LINK-999", "minetenantclient.link.error.unknown");
 

@@ -36,9 +36,9 @@ class PurchasePacketCodecTest {
     @Test
     void acceptedRoundTrips() {
         RegistryByteBuf buf = buffer();
-        PurchaseAccepted.CODEC.encode(buf, new PurchaseAccepted(REQUEST_ID, PurchaseResultCode.BUSY));
+        PurchaseAccepted.CODEC.encode(buf, new PurchaseAccepted(REQUEST_ID, PurchaseResultCode.BUSY, ""));
 
-        assertEquals(new PurchaseAccepted(REQUEST_ID, PurchaseResultCode.BUSY), PurchaseAccepted.CODEC.decode(buf));
+        assertEquals(new PurchaseAccepted(REQUEST_ID, PurchaseResultCode.BUSY, ""), PurchaseAccepted.CODEC.decode(buf));
     }
 
     @Test
@@ -50,10 +50,11 @@ class PurchasePacketCodecTest {
         expectedRequest.writeString("product-1");
 
         RegistryByteBuf accepted = buffer();
-        PurchaseAccepted.CODEC.encode(accepted, new PurchaseAccepted(REQUEST_ID, PurchaseResultCode.UNKNOWN));
+        PurchaseAccepted.CODEC.encode(accepted, new PurchaseAccepted(REQUEST_ID, PurchaseResultCode.UNKNOWN, "tx-1"));
         RegistryByteBuf expectedAccepted = buffer();
         expectedAccepted.writeString(REQUEST_ID);
         expectedAccepted.writeVarInt(4);
+        expectedAccepted.writeString("tx-1");
 
         assertArrayEquals(bytes(expectedRequest), bytes(request));
         assertArrayEquals(bytes(expectedAccepted), bytes(accepted));

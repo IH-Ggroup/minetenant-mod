@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 
 import com.minetenant.minetenantserver.config.HonoConfig;
 import com.minetenant.minetenantserver.http.HonoApiClient;
+import com.minetenant.minetenantserver.network.PurchaseResult;
 import com.minetenant.minetenantserver.network.PurchaseResultCode;
 import com.sun.net.httpserver.HttpServer;
 
@@ -80,7 +81,7 @@ class HonoPurchaseLookupTest {
     void foundPurchaseSettlesAsAcceptedAndSendsGetWithAuthAndUuid() {
         respond(200, PURCHASE_JSON.formatted(REQUEST_ID, PRODUCT_ID));
 
-        assertEquals(new PurchaseLookup.Settled(PurchaseResultCode.ACCEPTED), run());
+        assertEquals(new PurchaseLookup.Settled(new PurchaseResult(PurchaseResultCode.ACCEPTED, "transaction-1")), run());
         assertEquals(List.of(new Received("GET", HonoPurchaseLookup.LOOKUP_PATH + REQUEST_ID,
                 "Bearer " + TOKEN, BUYER.toString())), received);
     }
@@ -106,6 +107,6 @@ class HonoPurchaseLookupTest {
     @Test
     void authenticationFailureSettlesAsAuthFailed() {
         respond(401, "{\"message\":\"x\",\"code\":\"FABRIC_AUTHENTICATION_FAILED\"}");
-        assertEquals(new PurchaseLookup.Settled(PurchaseResultCode.AUTH_FAILED), run());
+        assertEquals(new PurchaseLookup.Settled(PurchaseResult.of(PurchaseResultCode.AUTH_FAILED)), run());
     }
 }
