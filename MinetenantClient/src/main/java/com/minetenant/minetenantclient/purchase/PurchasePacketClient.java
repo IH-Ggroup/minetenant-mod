@@ -25,7 +25,8 @@ public class PurchasePacketClient {
         void send(String requestId, String productId);
     }
 
-    private record Pending(Unresolved operation, Consumer<PurchaseResult> onResult) {
+    /** known: 保存済み(結果不明)の操作を送り直している。 */
+    private record Pending(Unresolved operation, boolean known, Consumer<PurchaseResult> onResult) {
     }
 
     private final Transport transport;
@@ -113,7 +114,7 @@ public class PurchasePacketClient {
      * @param known 保存済み(結果不明)の操作を送り直す場合はtrue
      */
     private boolean send(Unresolved operation, boolean known, Consumer<PurchaseResult> onResult) {
-        this.pending = new Pending(operation, onResult);
+        this.pending = new Pending(operation, known, onResult);
 
         // 送る前に保存する。応答や切断処理の前にClientが終了しても、同じrequestIdで確認し直せる
         if (!known) {
@@ -142,12 +143,24 @@ public class PurchasePacketClient {
         }
 
         this.pending = null;
-        if (result.code() == PurchaseResultCode.UNKNOWN) {
+        if (isUnsettled(result.code(), request.known())) {
             this.remember(request.operation());
         } else {
             this.forget();
         }
         request.onResult().accept(result);
+    }
+
+    /**
+     * 元の購入の結果がまだ分からないか。確認し直しでは、今回の要求が受け付けられなくても
+     * (通信失敗・処理中・認証失敗)、元の購入が成立したかどうかは分からない。
+     */
+    private static boolean isUnsettled(PurchaseResultCode code, boolean known) {
+        return switch (code) {
+            case UNKNOWN -> true;
+            case UNAVAILABLE, BUSY, AUTH_FAILED -> known;
+            default -> false;
+        };
     }
 
     /** 切断時に呼ぶ。結果待ちだった要求は、処理されたか分からないので、同じrequestIdで確認し直せるよう残す。 */

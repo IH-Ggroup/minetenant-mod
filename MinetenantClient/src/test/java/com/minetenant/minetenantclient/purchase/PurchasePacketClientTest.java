@@ -342,4 +342,36 @@ class PurchasePacketClientTest {
         assertEquals("saved-request", store.data.get(SCOPE).requestId());
         assertEquals("p1", joined.unresolvedProductId());
     }
+
+    @Test
+    void recheckThatDoesNotSettleTheOutcomeKeepsTheRequestId() {
+        for (PurchaseResultCode code : List.of(PurchaseResultCode.UNAVAILABLE, PurchaseResultCode.BUSY,
+                PurchaseResultCode.AUTH_FAILED)) {
+            store.data.put(SCOPE, new UnresolvedPurchaseStore.Unresolved("saved-request", "p1", 1L));
+            join();
+            joined.onResponse("saved-request", PurchaseResult.of(code));
+
+            assertEquals("saved-request", store.data.get(SCOPE).requestId(), code.name());
+            assertTrue(joined.confirm("p1", result -> results.add(result.code())));
+            assertEquals("saved-request", transport.sent.get(transport.sent.size() - 1), code.name());
+
+            // 利用者の確定による確認し直しでも同じ
+            joined.onResponse("saved-request", PurchaseResult.of(code));
+            assertEquals("saved-request", store.data.get(SCOPE).requestId(), code.name());
+            joined.reset();
+        }
+    }
+
+    @Test
+    void newOperationThatWasNotAcceptedIsDropped() {
+        join();
+        for (PurchaseResultCode code : List.of(PurchaseResultCode.UNAVAILABLE, PurchaseResultCode.BUSY,
+                PurchaseResultCode.AUTH_FAILED)) {
+            joined.confirm("p1", result -> results.add(result.code()));
+            joined.onResponse(transport.sent.get(transport.sent.size() - 1), PurchaseResult.of(code));
+
+            assertTrue(store.data.isEmpty(), code.name());
+            assertEquals(null, joined.unresolvedProductId(), code.name());
+        }
+    }
 }

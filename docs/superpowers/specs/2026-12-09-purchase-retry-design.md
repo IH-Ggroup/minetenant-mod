@@ -105,6 +105,7 @@ PENDING ──確定──→ DONE(ACCEPTED / 業務エラー)
 - 結果不明の間は、同じ `requestId` と `productId` を保持する。確定ボタンを連打しても、新しい `requestId` は作らず、保持中の操作を待つ。
 - 未解決の操作は、config dir内に、接続先Server・player UUIDごとに分けてファイルへ保存する(`requestId`・`productId`・作成時刻だけ。原子的に更新し、tokenは含めない)。切断・Client再起動後も残る。
 - 再接続したら、保存した操作を同じ `requestId` で再確認要求として送る。確定するまで、同じ商品の確定は同じ `requestId` で確認し直す。別の商品を確定した場合は、古い操作を手放して新しい `requestId` を作る(`EXPIRED` が決まるまで、利用者が他の商品を買えなくなるのを避けるため)。
+- 確認し直しで `UNAVAILABLE`・`BUSY`・`AUTH_FAILED` を受けても、元の購入の結果は分からないので、保持と保存を続ける。新しい操作の最初の要求でこれらを受けた場合は、購入されていないので保持しない。
 - `UNKNOWN` を受けた後の「再確認」は、保持している同じ `requestId` を送る。商品を変えて確定した場合だけ、新しい `requestId` を作る。
 - 待っていない `requestId` の応答は無視する(#45から変更なし)。
 
