@@ -133,6 +133,26 @@ class HonoConfigLoaderTest {
     }
 
     @Test
+    void 建築pollは未指定なら無効(@TempDir Path dir) {
+        assertFalse(parse(valid()).buildJobPollEnabled());
+        assertFalse(HonoConfigLoader.load(dir.resolve("minetenant-server.properties")).buildJobPollEnabled());
+    }
+
+    @Test
+    void 建築pollを有効にできる() {
+        Properties p = valid();
+        p.setProperty("hono.build-job-poll-enabled", "true");
+        assertTrue(parse(p).buildJobPollEnabled());
+    }
+
+    @Test
+    void 建築pollの値が不正ならエラー() {
+        Properties p = valid();
+        p.setProperty("hono.build-job-poll-enabled", "yes");
+        assertTrue(errorOf(p).contains("hono.build-job-poll-enabled"));
+    }
+
+    @Test
     void toStringにtokenを含めない() {
         HonoConfig c = parse(valid());
         assertFalse(c.toString().contains(TOKEN));

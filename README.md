@@ -12,6 +12,7 @@
 | `hono.connect-timeout-seconds` | 接続タイムアウト(1秒以上) |
 | `hono.read-timeout-seconds` | 読み取りタイムアウト(1秒以上) |
 | `hono.poll-interval-seconds` | poll間隔(2秒以上、推奨2〜3秒) |
+| `hono.build-job-poll-enabled` | 建築jobのpollを行うか(`true` / `false`、未指定は`false`)。[詳細](docs/build-job-poll.md) |
 
 不足・不正な値があると、キー名付きのエラーを出してサーバーの起動を止めます。
 

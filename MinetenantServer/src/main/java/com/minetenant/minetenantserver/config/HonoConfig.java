@@ -9,7 +9,14 @@ public record HonoConfig(
         String serverToken,
         Duration connectTimeout,
         Duration readTimeout,
-        Duration pollInterval) {
+        Duration pollInterval,
+        boolean buildJobPollEnabled) {
+
+    /** 建築jobのpollを使わない場合の生成。 */
+    public HonoConfig(URI baseUrl, String serverToken, Duration connectTimeout, Duration readTimeout,
+            Duration pollInterval) {
+        this(baseUrl, serverToken, connectTimeout, readTimeout, pollInterval, false);
+    }
 
     public boolean hasToken() {
         return serverToken != null && !serverToken.isBlank();
@@ -21,6 +28,7 @@ public record HonoConfig(
                 + ", serverToken=" + (hasToken() ? "****" : "(not set)")
                 + ", connectTimeout=" + connectTimeout
                 + ", readTimeout=" + readTimeout
-                + ", pollInterval=" + pollInterval + "]";
+                + ", pollInterval=" + pollInterval
+                + ", buildJobPollEnabled=" + buildJobPollEnabled + "]";
     }
 }

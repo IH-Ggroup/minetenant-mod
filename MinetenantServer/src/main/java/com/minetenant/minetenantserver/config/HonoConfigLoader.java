@@ -22,6 +22,7 @@ public final class HonoConfigLoader {
     static final String KEY_CONNECT_TIMEOUT = "hono.connect-timeout-seconds";
     static final String KEY_READ_TIMEOUT = "hono.read-timeout-seconds";
     static final String KEY_POLL_INTERVAL = "hono.poll-interval-seconds";
+    static final String KEY_BUILD_JOB_POLL = "hono.build-job-poll-enabled";
 
     private static final long MIN_POLL_SECONDS = 2;
     private static final int MIN_TOKEN_LENGTH = 64;
@@ -38,6 +39,8 @@ public final class HonoConfigLoader {
             hono.read-timeout-seconds=10
             # RESTのpoll間隔（秒、2以上。推奨2〜3）
             hono.poll-interval-seconds=3
+            # 建築jobのpoll（true / false）。受け取ったjobを処理する機能がそろうまではfalseのままにする
+            hono.build-job-poll-enabled=false
             """;
 
     private HonoConfigLoader() {
@@ -69,11 +72,12 @@ public final class HonoConfigLoader {
         Duration connect = parseSeconds(props, KEY_CONNECT_TIMEOUT, 1, errors);
         Duration read = parseSeconds(props, KEY_READ_TIMEOUT, 1, errors);
         Duration poll = parseSeconds(props, KEY_POLL_INTERVAL, MIN_POLL_SECONDS, errors);
+        boolean buildJobPoll = parseFlag(props, KEY_BUILD_JOB_POLL, errors);
 
         if (!errors.isEmpty()) {
             throw new HonoConfigException("Invalid " + FILE_NAME + ":\n - " + String.join("\n - ", errors));
         }
-        return new HonoConfig(baseUrl, token, connect, read, poll);
+        return new HonoConfig(baseUrl, token, connect, read, poll, buildJobPoll);
     }
 
     /** 未設定は空文字(Minecraft routeを呼ばない)。設定済みなら形式を検証し、trimしない。値はメッセージに出さない。 */
@@ -116,6 +120,15 @@ public final class HonoConfigLoader {
             errors.add(KEY_BASE_URL + " is not a valid URL: " + raw);
             return null;
         }
+    }
+
+    /** 未指定はfalse。既存の設定ファイルをそのまま使えるようにする。 */
+    private static boolean parseFlag(Properties props, String key, List<String> errors) {
+        String raw = props.getProperty(key, "false").trim();
+        if (!raw.equals("true") && !raw.equals("false")) {
+            errors.add(key + " must be true or false: " + raw);
+        }
+        return raw.equals("true");
     }
 
     private static Duration parseSeconds(Properties props, String key, long min, List<String> errors) {

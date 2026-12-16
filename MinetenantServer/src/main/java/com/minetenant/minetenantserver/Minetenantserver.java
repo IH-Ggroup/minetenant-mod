@@ -12,6 +12,9 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.minetenant.minetenantserver.buildjob.BuildJobPoller;
+import com.minetenant.minetenantserver.buildjob.InMemoryBuildJobRecords;
+import com.minetenant.minetenantserver.buildjob.PendingBuildQueue;
 import com.minetenant.minetenantserver.catalog.FixtureCatalogService;
 import com.minetenant.minetenantserver.catalog.HonoProductDetailService;
 import com.minetenant.minetenantserver.catalog.ExecutorPollScheduler;
@@ -65,6 +68,16 @@ public class Minetenantserver implements ModInitializer {
     /** 商品状態をpollで更新しているcache。配信への接続は別Issue。 */
     public static ProductCache getProductCache() {
         return productCache;
+    }
+
+    /** 検証前の建築job。失敗結果はログに出すだけ(ACKの保存と送信 #51 に差し替える)。 */
+    private static final PendingBuildQueue buildQueue = new PendingBuildQueue(new InMemoryBuildJobRecords(),
+            result -> LOGGER.info("Build result not sent yet: jobId={}, failureCode={}",
+                    result.jobId(), result.failureCode()));
+
+    /** 建築前の検証(#53)がjobを取り出す。 */
+    public static PendingBuildQueue getBuildQueue() {
+        return buildQueue;
     }
 
     public static HonoConfig getConfig() {
@@ -124,6 +137,19 @@ public class Minetenantserver implements ModInitializer {
         });
         // Server停止時にpollを止める。scheduleのthreadもここで終了する(apiClientのcloseと順不同でも、残りの通信はREJECTEDになるだけ)
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> pollingLifecycle.stop());
+
+        // 建築jobのclaim。処理側がないままclaimするとjobが失敗扱いになるため、設定で有効にした時だけ動かす
+        BuildJobPoller buildJobPoller = new BuildJobPoller(BuildJobPoller.claimFrom(apiClient), buildQueue,
+                new ExecutorPollScheduler("minetenant-build-job-poll"), config.pollInterval());
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            if (config.buildJobPollEnabled() && config.hasToken()) {
+                buildJobPoller.start();
+            }
+        });
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            buildJobPoller.stop();
+            buildQueue.clear();
+        });
 
         // 商品詳細の受信と結果の返信。Honoから毎回最新を取得する(公開GETなのでServer認証は不要)
         PayloadTypeRegistry.playC2S().register(ProductDetailRequest.ID, ProductDetailRequest.CODEC);
