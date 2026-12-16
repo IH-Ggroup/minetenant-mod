@@ -15,12 +15,19 @@ import org.slf4j.LoggerFactory;
 
 import com.minetenant.minetenantserver.catalog.FixtureCatalogService;
 import com.minetenant.minetenantserver.catalog.HonoProductDetailService;
+import com.minetenant.minetenantserver.catalog.ExecutorPollScheduler;
+import com.minetenant.minetenantserver.catalog.HonoCatalogService;
+import com.minetenant.minetenantserver.catalog.PollScheduler;
+import com.minetenant.minetenantserver.catalog.PollingLifecycle;
+import com.minetenant.minetenantserver.catalog.ProductCache;
+import com.minetenant.minetenantserver.catalog.ProductPoller;
 import com.minetenant.minetenantserver.catalog.ProductStatus;
 import com.minetenant.minetenantserver.catalog.ProductSummary;
 import com.minetenant.minetenantserver.config.HonoConfig;
 import com.minetenant.minetenantserver.config.HonoConfigLoader;
+import com.minetenant.minetenantserver.growth.HonoStoreGrowthService;
 import com.minetenant.minetenantserver.http.HonoApiClient;
-import com.minetenant.minetenantserver.link.FixtureLinkService;
+import com.minetenant.minetenantserver.link.HonoLinkService;
 import com.minetenant.minetenantserver.network.CatalogPacketHandler;
 import com.minetenant.minetenantserver.network.CatalogRequest;
 import com.minetenant.minetenantserver.network.CatalogResponse;
@@ -35,7 +42,16 @@ import com.minetenant.minetenantserver.network.ProductDetailResponse;
 import com.minetenant.minetenantserver.network.PurchaseAccepted;
 import com.minetenant.minetenantserver.network.PurchasePacketHandler;
 import com.minetenant.minetenantserver.network.PurchaseRequest;
+import com.minetenant.minetenantserver.network.StoreGrowthPacketHandler;
+import com.minetenant.minetenantserver.network.StoreGrowthRequest;
+import com.minetenant.minetenantserver.network.StoreGrowthResponse;
 import com.minetenant.minetenantserver.purchase.RetryingPurchase;
+import com.minetenant.minetenantserver.store.MarkerPosition;
+import com.minetenant.minetenantserver.store.StoreInteractionHandler;
+import com.minetenant.minetenantserver.store.StoreInteractionListener;
+import com.minetenant.minetenantserver.store.StoreMarker;
+import com.minetenant.minetenantserver.store.StoreMarkerRegistry;
+import com.minetenant.minetenantserver.store.StorePlot;
 
 public class Minetenantserver implements ModInitializer {
 
@@ -44,6 +60,13 @@ public class Minetenantserver implements ModInitializer {
     private static HonoConfig config;
 
     private static HonoApiClient apiClient;
+
+    private static final ProductCache productCache = new ProductCache();
+
+    /** 商品状態をpollで更新しているcache。配信への接続は別Issue。 */
+    public static ProductCache getProductCache() {
+        return productCache;
+    }
 
     public static HonoConfig getConfig() {
         return config;
@@ -74,8 +97,8 @@ public class Minetenantserver implements ModInitializer {
         PayloadTypeRegistry.playC2S().register(LinkAccountRequest.ID, LinkAccountRequest.CODEC);
         PayloadTypeRegistry.playS2C().register(LinkAccountResponse.ID, LinkAccountResponse.CODEC);
 
-        // 連携コード: 今はfixtureで判定する(Hono接続は別Issue)
-        LinkPacketHandler.register(new FixtureLinkService());
+        // 連携コード: Honoの連携APIで消費する。UUIDはServerが接続中playerから取る
+        LinkPacketHandler.register(new HonoLinkService(apiClient));
 
         // 商品一覧の受信と結果の返信
         PayloadTypeRegistry.playC2S().register(CatalogRequest.ID, CatalogRequest.CODEC);
@@ -88,6 +111,20 @@ public class Minetenantserver implements ModInitializer {
                         new ProductSummary("product-a2", "store-a", "Sample hat", 500, ProductStatus.SOLD)),
                 "store-empty", List.of());
         CatalogPacketHandler.register(new FixtureCatalogService(fixtureProducts), fixtureProducts::containsKey);
+
+        // 商品状態をhono.poll-interval-secondsごとにpollしてcacheを更新する。店舗の供給元は今はfixture(#39で登録店舗に差し替える)
+        PollScheduler pollScheduler = new ExecutorPollScheduler();
+        ProductPoller productPoller = new ProductPoller(new HonoCatalogService(apiClient), productCache,
+                fixtureProducts::keySet);
+        PollingLifecycle pollingLifecycle = new PollingLifecycle(productPoller, pollScheduler,
+                config.pollInterval());
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            if (config.hasToken()) {
+                pollingLifecycle.start();
+            }
+        });
+        // Server停止時にpollを止める。scheduleのthreadもここで終了する(apiClientのcloseと順不同でも、残りの通信はREJECTEDになるだけ)
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> pollingLifecycle.stop());
 
         // 商品詳細の受信と結果の返信。Honoから毎回最新を取得する(公開GETなのでServer認証は不要)
         PayloadTypeRegistry.playC2S().register(ProductDetailRequest.ID, ProductDetailRequest.CODEC);
@@ -104,6 +141,25 @@ public class Minetenantserver implements ModInitializer {
                 server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve("minetenant")
                         .resolve("pending-purchases.json")));
         PurchasePacketHandler.register(purchase.controller());
+
+        // 店舗markerの右クリック。markerの座標が決まる(#52)までは、開発環境だけtest用の1件を登録する
+        StoreMarkerRegistry storeMarkers = new StoreMarkerRegistry();
+        if (FabricLoader.getInstance().isDevelopmentEnvironment()) {
+            String overworld = "minecraft:overworld";
+            storeMarkers.register(new StoreMarker("store-a",
+                    new MarkerPosition(overworld, 0, -60, 0),
+                    new StorePlot(overworld, -8, -64, -8, 8, -50, 8)));
+        }
+        // 店舗の成長値の受信と結果の返信。Honoから毎回最新を取得する(公開GETなのでServer認証は不要)。
+        // 要求できるのはmarkerが登録済みの店舗だけ。表示(GUI)への接続は別Issue
+        PayloadTypeRegistry.playC2S().register(StoreGrowthRequest.ID, StoreGrowthRequest.CODEC);
+        PayloadTypeRegistry.playS2C().register(StoreGrowthResponse.ID, StoreGrowthResponse.CODEC);
+        StoreGrowthPacketHandler.register(new HonoStoreGrowthService(apiClient), storeMarkers::isRegisteredStore);
+
+        // 今はlogに出すだけ(商品一覧を開くのは別Issue)
+        StoreInteractionListener.register(new StoreInteractionHandler(storeMarkers),
+                (player, result) -> LOGGER.info("Store marker used: player={}, storeId={}",
+                        player.getName().getString(), result.storeId()));
 
         // Ping を受けたら、受け取った値をそのまま Pong で返す
         ServerPlayNetworking.registerGlobalReceiver(PingPayload.ID, (payload, context) -> {

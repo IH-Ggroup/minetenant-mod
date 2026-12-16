@@ -4,6 +4,7 @@ import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
+import com.minetenant.minetenantclient.network.PurchaseResult;
 import com.minetenant.minetenantclient.network.PurchaseResultCode;
 import com.minetenant.minetenantclient.purchase.UnresolvedPurchaseStore.Unresolved;
 
@@ -24,7 +25,7 @@ public class PurchasePacketClient {
         void send(String requestId, String productId);
     }
 
-    private record Pending(Unresolved operation, Consumer<PurchaseResultCode> onResult) {
+    private record Pending(Unresolved operation, Consumer<PurchaseResult> onResult) {
     }
 
     private final Transport transport;
@@ -70,7 +71,7 @@ public class PurchasePacketClient {
         }
 
         Unresolved operation = this.unresolved;
-        this.send(operation, true, code -> this.recoveryListener.accept(operation.productId(), code));
+        this.send(operation, true, result -> this.recoveryListener.accept(operation.productId(), result.code()));
     }
 
     /**
@@ -79,13 +80,14 @@ public class PurchasePacketClient {
      *
      * @return 結果待ちの要求があり、今回の確定を無視した場合は false
      */
-    public boolean confirm(String productId, Consumer<PurchaseResultCode> onResult) {
+    public boolean confirm(String productId, Consumer<PurchaseResult> onResult) {
         if (this.pending != null) {
             return false;
         }
 
+        // 何も送っていないので、結果不明ではなく通信失敗にする
         if (!this.transport.canSend()) {
-            onResult.accept(PurchaseResultCode.UNKNOWN);
+            onResult.accept(PurchaseResult.of(PurchaseResultCode.UNAVAILABLE));
             return true;
         }
 
@@ -101,7 +103,7 @@ public class PurchasePacketClient {
         }
 
         if (!this.send(operation, known, onResult)) {
-            onResult.accept(PurchaseResultCode.UNKNOWN);
+            onResult.accept(PurchaseResult.of(PurchaseResultCode.UNKNOWN));
         }
 
         return true;
@@ -110,7 +112,7 @@ public class PurchasePacketClient {
     /**
      * @param known 保存済み(結果不明)の操作を送り直す場合はtrue
      */
-    private boolean send(Unresolved operation, boolean known, Consumer<PurchaseResultCode> onResult) {
+    private boolean send(Unresolved operation, boolean known, Consumer<PurchaseResult> onResult) {
         this.pending = new Pending(operation, onResult);
 
         // 送る前に保存する。応答や切断処理の前にClientが終了しても、同じrequestIdで確認し直せる
@@ -132,7 +134,7 @@ public class PurchasePacketClient {
     }
 
     /** Serverからの結果を受けたときに呼ぶ。待っていないrequestIdは無視する。 */
-    public void onResponse(String requestId, PurchaseResultCode code) {
+    public void onResponse(String requestId, PurchaseResult result) {
         Pending request = this.pending;
 
         if (request == null || !request.operation().requestId().equals(requestId)) {
@@ -140,12 +142,12 @@ public class PurchasePacketClient {
         }
 
         this.pending = null;
-        if (code == PurchaseResultCode.UNKNOWN) {
+        if (result.code() == PurchaseResultCode.UNKNOWN) {
             this.remember(request.operation());
         } else {
             this.forget();
         }
-        request.onResult().accept(code);
+        request.onResult().accept(result);
     }
 
     /** 切断時に呼ぶ。結果待ちだった要求は、処理されたか分からないので、同じrequestIdで確認し直せるよう残す。 */

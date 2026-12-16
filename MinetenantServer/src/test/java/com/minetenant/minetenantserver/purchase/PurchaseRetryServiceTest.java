@@ -14,6 +14,7 @@ import java.util.concurrent.CompletableFuture;
 
 import org.junit.jupiter.api.Test;
 
+import com.minetenant.minetenantserver.network.PurchaseResult;
 import com.minetenant.minetenantserver.network.PurchaseResultCode;
 
 /** 実時間を待たず、差し替えたscheduler・時計・fakeのserviceで再試行の手順を確認する。 */
@@ -30,7 +31,7 @@ class PurchaseRetryServiceTest {
     private static final class Harness {
         final List<Call> posts = new ArrayList<>();
         final List<Call> lookups = new ArrayList<>();
-        final Deque<CompletableFuture<PurchaseResultCode>> postResults = new ArrayDeque<>();
+        final Deque<CompletableFuture<PurchaseResult>> postResults = new ArrayDeque<>();
         final Deque<CompletableFuture<PurchaseLookup.Result>> lookupResults = new ArrayDeque<>();
         final List<Duration> delays = new ArrayList<>();
         final Deque<Runnable> tasks = new ArrayDeque<>();
@@ -64,7 +65,7 @@ class PurchaseRetryServiceTest {
         }
 
         void post(PurchaseResultCode code) {
-            this.postResults.addLast(CompletableFuture.completedFuture(code));
+            this.postResults.addLast(CompletableFuture.completedFuture(PurchaseResult.of(code)));
         }
 
         void lookup(PurchaseLookup.Result result) {
@@ -76,7 +77,7 @@ class PurchaseRetryServiceTest {
         }
     }
 
-    private static CompletableFuture<PurchaseResultCode> start(Harness h, PurchaseRetryService service) {
+    private static CompletableFuture<PurchaseResult> start(Harness h, PurchaseRetryService service) {
         return service.purchase(BUYER, REQUEST_ID, PRODUCT_ID);
     }
 
@@ -87,7 +88,7 @@ class PurchaseRetryServiceTest {
             Harness h = new Harness();
             h.post(code);
 
-            assertEquals(code, start(h, h.service()).join());
+            assertEquals(code, start(h, h.service()).join().code());
             assertEquals(1, h.posts.size());
             assertTrue(h.lookups.isEmpty());
             assertTrue(h.tasks.isEmpty());
@@ -98,13 +99,13 @@ class PurchaseRetryServiceTest {
     void lostResponseIsResolvedByLookup() {
         Harness h = new Harness();
         h.post(PurchaseResultCode.UNKNOWN);
-        h.lookup(new PurchaseLookup.Settled(PurchaseResultCode.ACCEPTED));
+        h.lookup(new PurchaseLookup.Settled(new PurchaseResult(PurchaseResultCode.ACCEPTED, "tx-1")));
 
-        CompletableFuture<PurchaseResultCode> result = start(h, h.service());
+        CompletableFuture<PurchaseResult> result = start(h, h.service());
         assertFalse(result.isDone());
         h.runNext();
 
-        assertEquals(PurchaseResultCode.ACCEPTED, result.join());
+        assertEquals(new PurchaseResult(PurchaseResultCode.ACCEPTED, "tx-1"), result.join());
         assertEquals(1, h.posts.size());
         assertEquals(List.of(new Call(BUYER, REQUEST_ID, PRODUCT_ID)), h.lookups);
     }
@@ -115,14 +116,14 @@ class PurchaseRetryServiceTest {
         h.post(PurchaseResultCode.UNKNOWN);
         h.lookup(PENDING);
         h.lookup(PENDING);
-        h.lookup(new PurchaseLookup.Settled(PurchaseResultCode.SOLD_OUT));
+        h.lookup(new PurchaseLookup.Settled(PurchaseResult.of(PurchaseResultCode.SOLD_OUT)));
 
-        CompletableFuture<PurchaseResultCode> result = start(h, h.service());
+        CompletableFuture<PurchaseResult> result = start(h, h.service());
         h.runNext();
         h.runNext();
         h.runNext();
 
-        assertEquals(PurchaseResultCode.SOLD_OUT, result.join());
+        assertEquals(PurchaseResultCode.SOLD_OUT, result.join().code());
         assertEquals(List.of(Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(4)), h.delays);
         assertEquals(1, h.posts.size());
     }
@@ -136,12 +137,12 @@ class PurchaseRetryServiceTest {
         h.lookup(PENDING);
         h.post(PurchaseResultCode.ACCEPTED);
 
-        CompletableFuture<PurchaseResultCode> result = start(h, h.service());
+        CompletableFuture<PurchaseResult> result = start(h, h.service());
         h.runNext();
         h.runNext();
         h.runNext();
 
-        assertEquals(PurchaseResultCode.ACCEPTED, result.join());
+        assertEquals(PurchaseResultCode.ACCEPTED, result.join().code());
         assertEquals(3, h.lookups.size());
         // 最初のPOSTと再送で、購入者・requestId・商品が同じ
         assertEquals(List.of(new Call(BUYER, REQUEST_ID, PRODUCT_ID), new Call(BUYER, REQUEST_ID, PRODUCT_ID)),
@@ -158,12 +159,12 @@ class PurchaseRetryServiceTest {
         h.lookup(PENDING);
         h.post(PurchaseResultCode.UNKNOWN);
 
-        CompletableFuture<PurchaseResultCode> result = start(h, h.service());
+        CompletableFuture<PurchaseResult> result = start(h, h.service());
         h.runNext();
         h.runNext();
         h.runNext();
 
-        assertEquals(PurchaseResultCode.UNKNOWN, result.join());
+        assertEquals(PurchaseResultCode.UNKNOWN, result.join().code());
         assertEquals(2, h.posts.size());
         assertEquals(3, h.lookups.size());
         assertTrue(h.tasks.isEmpty());
@@ -175,14 +176,14 @@ class PurchaseRetryServiceTest {
         h.post(PurchaseResultCode.UNKNOWN);
         h.lookupResults.addLast(CompletableFuture.failedFuture(new IllegalStateException("boom")));
         h.lookupResults.addLast(CompletableFuture.completedFuture(null));
-        h.lookup(new PurchaseLookup.Settled(PurchaseResultCode.ACCEPTED));
+        h.lookup(new PurchaseLookup.Settled(PurchaseResult.of(PurchaseResultCode.ACCEPTED)));
 
-        CompletableFuture<PurchaseResultCode> result = start(h, h.service());
+        CompletableFuture<PurchaseResult> result = start(h, h.service());
         h.runNext();
         h.runNext();
         h.runNext();
 
-        assertEquals(PurchaseResultCode.ACCEPTED, result.join());
+        assertEquals(PurchaseResultCode.ACCEPTED, result.join().code());
     }
 
     @Test
@@ -196,12 +197,12 @@ class PurchaseRetryServiceTest {
                 RetryPolicy.DEFAULT, () -> h.nowNanos, () -> 0);
         h.post(PurchaseResultCode.ACCEPTED);
 
-        CompletableFuture<PurchaseResultCode> result = start(h, service);
+        CompletableFuture<PurchaseResult> result = start(h, service);
         h.runNext();
         h.runNext();
         h.runNext();
 
-        assertEquals(PurchaseResultCode.ACCEPTED, result.join());
+        assertEquals(PurchaseResultCode.ACCEPTED, result.join().code());
     }
 
     @Test
@@ -209,11 +210,11 @@ class PurchaseRetryServiceTest {
         Harness h = new Harness();
         h.post(PurchaseResultCode.UNKNOWN);
 
-        CompletableFuture<PurchaseResultCode> result = start(h, h.service());
+        CompletableFuture<PurchaseResult> result = start(h, h.service());
         h.nowNanos = Duration.ofSeconds(40).toNanos();
         h.runNext();
 
-        assertEquals(PurchaseResultCode.UNKNOWN, result.join());
+        assertEquals(PurchaseResultCode.UNKNOWN, result.join().code());
         assertTrue(h.lookups.isEmpty());
         assertEquals(1, h.posts.size());
     }
@@ -228,7 +229,7 @@ class PurchaseRetryServiceTest {
         CompletableFuture<PurchaseLookup.Result> slow = new CompletableFuture<>();
         h.lookupResults.addLast(slow);
 
-        CompletableFuture<PurchaseResultCode> result = start(h, h.service());
+        CompletableFuture<PurchaseResult> result = start(h, h.service());
         h.runNext();
         h.runNext();
         h.nowNanos = Duration.ofSeconds(39).toNanos();
@@ -236,7 +237,7 @@ class PurchaseRetryServiceTest {
         h.nowNanos = Duration.ofSeconds(41).toNanos();
         slow.complete(PENDING);
 
-        assertEquals(PurchaseResultCode.UNKNOWN, result.join());
+        assertEquals(PurchaseResultCode.UNKNOWN, result.join().code());
         assertEquals(1, h.posts.size());
     }
 
@@ -246,7 +247,7 @@ class PurchaseRetryServiceTest {
         h.post(PurchaseResultCode.UNKNOWN);
         h.rejectSchedule = true;
 
-        assertEquals(PurchaseResultCode.UNKNOWN, start(h, h.service()).join());
+        assertEquals(PurchaseResultCode.UNKNOWN, start(h, h.service()).join().code());
     }
 
     @Test
@@ -265,7 +266,7 @@ class PurchaseRetryServiceTest {
         Harness h = new Harness();
         h.postResults.addLast(CompletableFuture.failedFuture(new IllegalStateException("boom")));
 
-        CompletableFuture<PurchaseResultCode> result = start(h, h.service());
+        CompletableFuture<PurchaseResult> result = start(h, h.service());
 
         assertTrue(result.isCompletedExceptionally());
         assertTrue(h.tasks.isEmpty());

@@ -73,7 +73,8 @@ public class CatalogRequestProcessor {
         }
     }
 
-    private static boolean isValidStoreId(String storeId) {
+    /** Honoへ送ってよいstoreIdか。Hono呼び出し側でも同じ判定を使う。 */
+    public static boolean isValidStoreId(String storeId) {
         return storeId != null && STORE_ID_FORMAT.matcher(storeId).matches();
     }
 }

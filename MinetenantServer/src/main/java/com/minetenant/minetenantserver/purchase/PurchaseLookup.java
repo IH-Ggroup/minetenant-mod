@@ -3,7 +3,7 @@ package com.minetenant.minetenantserver.purchase;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
-import com.minetenant.minetenantserver.network.PurchaseResultCode;
+import com.minetenant.minetenantserver.network.PurchaseResult;
 
 /** 結果不明の購入を、Honoへ読み取り専用で照会する。新しい取引は作らない。 */
 @FunctionalInterface
@@ -13,8 +13,8 @@ interface PurchaseLookup {
     sealed interface Result permits Settled, Pending {
     }
 
-    /** 結果が確定した。codeで終わらせ、これ以上は照会も再送もしない。 */
-    record Settled(PurchaseResultCode code) implements Result {
+    /** 結果が確定した。resultで終わらせ、これ以上は照会も再送もしない。 */
+    record Settled(PurchaseResult result) implements Result {
     }
 
     /** まだ分からない。取引が見つからない場合も、POSTがcommit前かもしれないため「取引なし」とは断定しない。 */

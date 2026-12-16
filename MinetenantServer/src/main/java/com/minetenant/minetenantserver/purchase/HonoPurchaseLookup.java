@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import com.minetenant.minetenantserver.http.ApiError;
 import com.minetenant.minetenantserver.http.ApiResult;
 import com.minetenant.minetenantserver.http.HonoApiClient;
+import com.minetenant.minetenantserver.network.PurchaseResult;
 import com.minetenant.minetenantserver.network.PurchaseResultCode;
 
 /**
@@ -42,7 +43,7 @@ class HonoPurchaseLookup implements PurchaseLookup {
         return switch (result) {
             case ApiResult.Success<PurchaseApiResult> success -> {
                 if (success.data().matches(requestId, productId)) {
-                    yield new Settled(PurchaseResultCode.ACCEPTED);
+                    yield new Settled(new PurchaseResult(PurchaseResultCode.ACCEPTED, success.data().id()));
                 }
                 // 別の購入を指す応答は採用しない
                 LOGGER.warn("Hono purchase lookup response does not match the request");
@@ -50,7 +51,7 @@ class HonoPurchaseLookup implements PurchaseLookup {
             }
             case ApiResult.Failure<PurchaseApiResult> failure -> switch (failure.error().kind()) {
                 // 認証の失敗は、待っても直らないので確定させる
-                case UNAUTHORIZED, FORBIDDEN, AUTH_UNAVAILABLE -> new Settled(PurchaseResultCode.AUTH_FAILED);
+                case UNAUTHORIZED, FORBIDDEN, AUTH_UNAVAILABLE -> new Settled(PurchaseResult.of(PurchaseResultCode.AUTH_FAILED));
                 // 404(commit前の可能性)・5xx・timeout・切断などは、まだ分からない
                 default -> new Pending();
             };

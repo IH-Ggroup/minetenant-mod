@@ -51,6 +51,7 @@ public final class PurchasePackets {
         CLIENT.setRecoveryListener((productId, code) -> DebugLog.add(DebugLog.Level.INFO,
                 String.format(StringUtils.translate("minetenantclient.debug.log.purchase_result"), code)));
         ClientPlayNetworking.registerGlobalReceiver(PurchaseAccepted.ID,
-                (payload, context) -> CLIENT.onResponse(payload.requestId(), payload.code()));
+                (payload, context) -> CLIENT.onResponse(payload.requestId(),
+                        new PurchaseResult(payload.code(), payload.transactionId())));
     }
 }

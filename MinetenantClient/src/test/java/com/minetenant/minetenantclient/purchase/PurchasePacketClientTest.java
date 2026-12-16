@@ -11,6 +11,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
+import com.minetenant.minetenantclient.network.PurchaseResult;
 import com.minetenant.minetenantclient.network.PurchaseResultCode;
 
 /** 購入確定1回につきrequestIdが1つだけ作られることを確認する。 */
@@ -47,7 +48,7 @@ class PurchasePacketClientTest {
 
     @Test
     void confirmSendsOneUuidV4() {
-        assertTrue(client.confirm("p1", results::add));
+        assertTrue(client.confirm("p1", result -> results.add(result.code())));
 
         assertEquals(1, transport.sent.size());
         assertEquals(4, UUID.fromString(transport.sent.get(0)).version());
@@ -56,47 +57,47 @@ class PurchasePacketClientTest {
 
     @Test
     void confirmWhilePendingIsIgnored() {
-        client.confirm("p1", results::add);
+        client.confirm("p1", result -> results.add(result.code()));
 
-        assertFalse(client.confirm("p1", results::add));
-        assertFalse(client.confirm("p2", results::add));
+        assertFalse(client.confirm("p1", result -> results.add(result.code())));
+        assertFalse(client.confirm("p2", result -> results.add(result.code())));
         assertEquals(1, transport.sent.size());
         assertTrue(results.isEmpty());
     }
 
     @Test
     void matchingResponseReleasesPending() {
-        client.confirm("p1", results::add);
+        client.confirm("p1", result -> results.add(result.code()));
         String first = transport.sent.get(0);
 
-        client.onResponse(first, PurchaseResultCode.ACCEPTED);
-        client.onResponse(first, PurchaseResultCode.ACCEPTED);
+        client.onResponse(first, PurchaseResult.of(PurchaseResultCode.ACCEPTED));
+        client.onResponse(first, PurchaseResult.of(PurchaseResultCode.ACCEPTED));
 
         assertEquals(List.of(PurchaseResultCode.ACCEPTED), results);
-        assertTrue(client.confirm("p1", results::add));
+        assertTrue(client.confirm("p1", result -> results.add(result.code())));
         assertNotEquals(first, transport.sent.get(1));
     }
 
     @Test
     void unknownRequestIdIsIgnored() {
-        client.confirm("p1", results::add);
+        client.confirm("p1", result -> results.add(result.code()));
 
-        client.onResponse(UUID.randomUUID().toString(), PurchaseResultCode.ACCEPTED);
+        client.onResponse(UUID.randomUUID().toString(), PurchaseResult.of(PurchaseResultCode.ACCEPTED));
 
         assertTrue(results.isEmpty());
-        assertFalse(client.confirm("p1", results::add));
+        assertFalse(client.confirm("p1", result -> results.add(result.code())));
     }
 
     @Test
-    void cannotSendReportsUnknown() {
+    void cannotSendReportsUnavailable() {
         transport.sendable = false;
 
-        assertTrue(client.confirm("p1", results::add));
+        assertTrue(client.confirm("p1", result -> results.add(result.code())));
 
         assertTrue(transport.sent.isEmpty());
-        assertEquals(List.of(PurchaseResultCode.UNKNOWN), results);
+        assertEquals(List.of(PurchaseResultCode.UNAVAILABLE), results);
         transport.sendable = true;
-        assertTrue(client.confirm("p1", results::add));
+        assertTrue(client.confirm("p1", result -> results.add(result.code())));
         assertEquals(1, transport.sent.size());
     }
 
@@ -104,25 +105,25 @@ class PurchasePacketClientTest {
     void sendFailureReportsUnknown() {
         transport.failing = true;
 
-        client.confirm("p1", results::add);
+        client.confirm("p1", result -> results.add(result.code()));
 
         assertEquals(List.of(PurchaseResultCode.UNKNOWN), results);
         transport.failing = false;
-        assertTrue(client.confirm("p1", results::add));
+        assertTrue(client.confirm("p1", result -> results.add(result.code())));
         assertEquals(1, transport.sent.size());
     }
 
     @Test
     void lateResponseAfterResetIsIgnoredAndTheSameRequestIdIsReused() {
-        client.confirm("p1", results::add);
+        client.confirm("p1", result -> results.add(result.code()));
         String first = transport.sent.get(0);
 
         client.reset();
-        client.onResponse(first, PurchaseResultCode.ACCEPTED);
+        client.onResponse(first, PurchaseResult.of(PurchaseResultCode.ACCEPTED));
 
         // 切断時に結果待ちだった操作は結果不明なので、同じ商品の確定では同じrequestIdで確認し直す
         assertTrue(results.isEmpty());
-        assertTrue(client.confirm("p1", results::add));
+        assertTrue(client.confirm("p1", result -> results.add(result.code())));
         assertEquals(first, transport.sent.get(1));
     }
 
@@ -160,25 +161,25 @@ class PurchasePacketClientTest {
     @Test
     void unknownResultKeepsTheRequestIdForTheSameProduct() {
         join();
-        joined.confirm("p1", results::add);
+        joined.confirm("p1", result -> results.add(result.code()));
         String first = transport.sent.get(0);
 
-        joined.onResponse(first, PurchaseResultCode.UNKNOWN);
+        joined.onResponse(first, PurchaseResult.of(PurchaseResultCode.UNKNOWN));
         assertEquals(first, store.data.get(SCOPE).requestId());
 
-        assertTrue(joined.confirm("p1", results::add));
+        assertTrue(joined.confirm("p1", result -> results.add(result.code())));
         assertEquals(List.of(first, first), transport.sent);
     }
 
     @Test
     void rapidConfirmsNeverCreateAnotherRequestId() {
         join();
-        joined.confirm("p1", results::add);
-        joined.onResponse(transport.sent.get(0), PurchaseResultCode.UNKNOWN);
+        joined.confirm("p1", result -> results.add(result.code()));
+        joined.onResponse(transport.sent.get(0), PurchaseResult.of(PurchaseResultCode.UNKNOWN));
 
-        joined.confirm("p1", results::add);
-        assertFalse(joined.confirm("p1", results::add));
-        assertFalse(joined.confirm("p1", results::add));
+        joined.confirm("p1", result -> results.add(result.code()));
+        assertFalse(joined.confirm("p1", result -> results.add(result.code())));
+        assertFalse(joined.confirm("p1", result -> results.add(result.code())));
 
         assertEquals(1, transport.sent.stream().distinct().count());
         assertEquals(2, transport.sent.size());
@@ -187,11 +188,11 @@ class PurchasePacketClientTest {
     @Test
     void anotherProductUsesANewRequestIdAndDropsTheOldOperation() {
         join();
-        joined.confirm("p1", results::add);
+        joined.confirm("p1", result -> results.add(result.code()));
         String first = transport.sent.get(0);
-        joined.onResponse(first, PurchaseResultCode.UNKNOWN);
+        joined.onResponse(first, PurchaseResult.of(PurchaseResultCode.UNKNOWN));
 
-        joined.confirm("p2", results::add);
+        joined.confirm("p2", result -> results.add(result.code()));
 
         String second = transport.sent.get(1);
         assertNotEquals(first, second);
@@ -204,22 +205,22 @@ class PurchasePacketClientTest {
     @Test
     void confirmedResultClearsTheSavedOperation() {
         join();
-        joined.confirm("p1", results::add);
+        joined.confirm("p1", result -> results.add(result.code()));
         String first = transport.sent.get(0);
-        joined.onResponse(first, PurchaseResultCode.UNKNOWN);
-        joined.confirm("p1", results::add);
+        joined.onResponse(first, PurchaseResult.of(PurchaseResultCode.UNKNOWN));
+        joined.confirm("p1", result -> results.add(result.code()));
 
-        joined.onResponse(first, PurchaseResultCode.ACCEPTED);
+        joined.onResponse(first, PurchaseResult.of(PurchaseResultCode.ACCEPTED));
 
         assertTrue(store.data.isEmpty());
-        joined.confirm("p1", results::add);
+        joined.confirm("p1", result -> results.add(result.code()));
         assertNotEquals(first, transport.sent.get(2));
     }
 
     @Test
     void disconnectWhileWaitingKeepsTheOperationForTheNextConnection() {
         join();
-        joined.confirm("p1", results::add);
+        joined.confirm("p1", result -> results.add(result.code()));
         String first = transport.sent.get(0);
 
         joined.reset();
@@ -228,7 +229,7 @@ class PurchasePacketClientTest {
         // 再接続すると、保存した操作を同じrequestIdで確認し直す
         join();
         assertEquals(List.of(first, first), transport.sent);
-        joined.onResponse(first, PurchaseResultCode.ACCEPTED);
+        joined.onResponse(first, PurchaseResult.of(PurchaseResultCode.ACCEPTED));
         assertEquals(List.of("p1:ACCEPTED"), recovered);
         assertTrue(store.data.isEmpty());
     }
@@ -248,8 +249,8 @@ class PurchasePacketClientTest {
         store.data.put(SCOPE, new UnresolvedPurchaseStore.Unresolved("saved-request", "p1", 1L));
         join();
 
-        assertFalse(joined.confirm("p1", results::add));
-        joined.onResponse("saved-request", PurchaseResultCode.UNKNOWN);
+        assertFalse(joined.confirm("p1", result -> results.add(result.code())));
+        joined.onResponse("saved-request", PurchaseResult.of(PurchaseResultCode.UNKNOWN));
 
         assertEquals(List.of("p1:UNKNOWN"), recovered);
         assertEquals("p1", joined.unresolvedProductId());
@@ -288,7 +289,7 @@ class PurchasePacketClientTest {
         transport.sendable = true;
         transport.failing = true;
 
-        joined.confirm("p1", results::add);
+        joined.confirm("p1", result -> results.add(result.code()));
 
         assertEquals(List.of(PurchaseResultCode.UNKNOWN), results);
         assertEquals("saved-request", store.data.get(SCOPE).requestId());
@@ -301,7 +302,7 @@ class PurchasePacketClientTest {
         transport.beforeSend = () -> savedWhenSending.add(
                 store.data.containsKey(SCOPE) ? store.data.get(SCOPE).requestId() : "none");
 
-        joined.confirm("p1", results::add);
+        joined.confirm("p1", result -> results.add(result.code()));
 
         assertEquals(List.of(transport.sent.get(0)), savedWhenSending);
     }
@@ -309,7 +310,7 @@ class PurchasePacketClientTest {
     @Test
     void crashBeforeTheResponseStillAllowsCheckingWithTheSameRequestId() {
         join();
-        joined.confirm("p1", results::add);
+        joined.confirm("p1", result -> results.add(result.code()));
         String first = transport.sent.get(0);
 
         // 切断処理もUNKNOWNの受信も動かないまま、Clientが強制終了した
@@ -324,7 +325,7 @@ class PurchasePacketClientTest {
         join();
         transport.failing = true;
 
-        joined.confirm("p1", results::add);
+        joined.confirm("p1", result -> results.add(result.code()));
 
         assertEquals(List.of(PurchaseResultCode.UNKNOWN), results);
         assertTrue(store.data.isEmpty());

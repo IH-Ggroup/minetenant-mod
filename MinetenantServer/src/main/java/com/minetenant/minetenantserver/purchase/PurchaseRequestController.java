@@ -11,13 +11,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.minetenant.minetenantserver.catalog.ProductDetailRequestProcessor;
+import com.minetenant.minetenantserver.network.PurchaseResult;
 import com.minetenant.minetenantserver.network.PurchaseResultCode;
 
 /**
  * 購入要求を検証して PurchaseService に渡し、同じ要求の再送で二重に呼ばないようにする。
  * Minecraftのクラスには依存しない。複数のthreadから呼んでよい。
  * 結果不明(UNKNOWN)のあとは、同じrequestId・productIdの再要求に限り1回だけ確認し直す(2回目以降は保存した結果を返す)。
- * 記録はmemoryだけに持つため、Serverを再起動するか上限を超えると消える(最終的な二重購入の防止はHonoが担う)。
+ * 記録はmemoryだけに持つため、Serverを再起動すると消える(最終的な二重購入の防止はHonoが担う)。
+ * 結果不明の記録は上限でも消さず、溜まったら新しい購入を UNAVAILABLE で断る。
  */
 public class PurchaseRequestController {
 
@@ -29,6 +31,9 @@ public class PurchaseRequestController {
     private static final Duration HTTP_MARGIN = Duration.ofSeconds(5);
     public static final int MAX_COMPLETED_PER_PLAYER = 20;
     public static final int MAX_COMPLETED_TOTAL = 1000;
+    /** 結果不明・処理中の操作の上限。消さない代わりに、達したら新しい購入を受け付けない。 */
+    public static final int MAX_UNRESOLVED_PER_PLAYER = 20;
+    public static final int MAX_UNRESOLVED_TOTAL = 1000;
     /** 確定した結果を残す期間。結果不明の記録は、Honoの保持期間が決まるまで時間では消さない。 */
     public static final Duration COMPLETED_RETENTION = Duration.ofMinutes(10);
 
@@ -40,8 +45,8 @@ public class PurchaseRequestController {
     private final Duration timeout;
 
     private final PendingPurchaseRegistry registry =
-            new PendingPurchaseRegistry(MAX_COMPLETED_PER_PLAYER, MAX_COMPLETED_TOTAL, COMPLETED_RETENTION,
-                    System::nanoTime);
+            new PendingPurchaseRegistry(MAX_COMPLETED_PER_PLAYER, MAX_COMPLETED_TOTAL,
+                    MAX_UNRESOLVED_PER_PLAYER, MAX_UNRESOLVED_TOTAL, COMPLETED_RETENTION, System::nanoTime);
 
     public PurchaseRequestController(PurchaseService service) {
         this(service, TIMEOUT);
@@ -73,7 +78,7 @@ public class PurchaseRequestController {
      * @param requestId Clientが購入確定1回につき1つ作るID
      * @param productId Clientから届いた商品ID
      */
-    public CompletableFuture<PurchaseResultCode> process(UUID buyer, String requestId, String productId) {
+    public CompletableFuture<PurchaseResult> process(UUID buyer, String requestId, String productId) {
         if (buyer == null || requestId == null || !REQUEST_ID_FORMAT.matcher(requestId).matches()
                 || !ProductDetailRequestProcessor.isValidProductId(productId)) {
             return done(PurchaseResultCode.INVALID_REQUEST);
@@ -85,6 +90,8 @@ public class PurchaseRequestController {
             case PendingPurchaseRegistry.Existing existing -> existing.result();
             case PendingPurchaseRegistry.Conflict conflict -> done(PurchaseResultCode.REQUEST_ID_CONFLICT);
             case PendingPurchaseRegistry.Busy busy -> done(PurchaseResultCode.BUSY);
+            // 結果不明の購入が溜まっている間は、新しい購入を送らない(送っていないので二重購入にならない)
+            case PendingPurchaseRegistry.Rejected rejected -> done(PurchaseResultCode.UNAVAILABLE);
             case PendingPurchaseRegistry.Started started -> {
                 // serviceの呼び出しと結果の通知は lock の外で行う
                 this.execute(started.key(), started.operation());
@@ -96,16 +103,16 @@ public class PurchaseRequestController {
 
     private void execute(PendingPurchaseRegistry.Key key, PendingPurchaseRegistry.Operation operation) {
         // serviceのfutureは変更せず、こちらのfutureへ写してtimeoutをかける
-        CompletableFuture<PurchaseResultCode> outcome = new CompletableFuture<>();
+        CompletableFuture<PurchaseResult> outcome = new CompletableFuture<>();
         outcome.orTimeout(this.timeout.toMillis(), TimeUnit.MILLISECONDS)
-                .whenComplete((code, error) -> this.finish(key, operation, code, error));
+                .whenComplete((value, error) -> this.finish(key, operation, value, error));
 
         try {
-            this.service.purchase(key.buyer(), key.requestId(), operation.productId()).whenComplete((code, error) -> {
+            this.service.purchase(key.buyer(), key.requestId(), operation.productId()).whenComplete((value, error) -> {
                 if (error != null) {
                     outcome.completeExceptionally(error);
                 } else {
-                    outcome.complete(code);
+                    outcome.complete(value);
                 }
             });
         } catch (RuntimeException e) {
@@ -115,18 +122,20 @@ public class PurchaseRequestController {
     }
 
     private void finish(PendingPurchaseRegistry.Key key, PendingPurchaseRegistry.Operation operation,
-            PurchaseResultCode code, Throwable error) {
+            PurchaseResult value, Throwable error) {
         if (error != null) {
             LOGGER.error("Purchase service failed: requestId={}", key.requestId(), error);
         }
 
         // 失敗も完了として残す。結果不明は1回だけ確認し直せる(registryが判断する)
-        PurchaseResultCode result = error != null || code == null ? PurchaseResultCode.UNKNOWN : code;
+        PurchaseResult result = error != null || value == null
+                ? PurchaseResult.of(PurchaseResultCode.UNKNOWN)
+                : value;
 
         this.registry.complete(key, operation, result);
     }
 
-    private static CompletableFuture<PurchaseResultCode> done(PurchaseResultCode code) {
-        return CompletableFuture.completedFuture(code);
+    private static CompletableFuture<PurchaseResult> done(PurchaseResultCode code) {
+        return CompletableFuture.completedFuture(PurchaseResult.of(code));
     }
 }
